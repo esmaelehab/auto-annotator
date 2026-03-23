@@ -1,0 +1,6 @@
+fastapi
+uvicorn
+tritonclient[grpc]
+pillow
+numpy
+opencv-python

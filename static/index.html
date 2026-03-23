@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Auto-Annotator v2</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, sans-serif; background: #1a1a2e; color: #eee; display: flex; flex-direction: column; height: 100vh; }
+
+/* Toolbar */
+.toolbar { display: flex; gap: 8px; padding: 8px 12px; background: #16213e; align-items: center; flex-wrap: wrap; }
+.toolbar input[type=text] { background: #0f3460; border: 1px solid #444; color: #eee; padding: 6px 10px; border-radius: 4px; }
+.toolbar select { background: #0f3460; border: 1px solid #444; color: #eee; padding: 6px 10px; border-radius: 4px; }
+#dirPath { width: 280px; }
+#promptInput { flex: 1; min-width: 200px; }
+.btn { padding: 6px 14px; border: none; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: 600; }
+.btn-primary { background: #e94560; color: #fff; }
+.btn-secondary { background: #0f3460; color: #eee; border: 1px solid #444; }
+.btn-yolo { background: #00b894; color: #fff; }
+.btn-vlm { background: #6c5ce7; color: #fff; }
+.btn:hover { opacity: 0.85; }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* Backend selector */
+.backend-group { display: flex; align-items: center; gap: 6px; }
+.backend-group label { font-size: 12px; color: #888; }
+.backend-indicator { font-size: 11px; padding: 2px 6px; border-radius: 3px; }
+.backend-indicator.yolo { background: #00b894; color: #fff; }
+.backend-indicator.vlm { background: #6c5ce7; color: #fff; }
+.backend-indicator.offline { background: #636e72; color: #fff; }
+
+/* Confidence slider */
+.conf-group { display: flex; align-items: center; gap: 6px; }
+.conf-group label { font-size: 12px; color: #888; }
+.conf-group input[type=range] { width: 80px; }
+.conf-value { font-size: 12px; color: #eee; min-width: 35px; }
+
+/* Progress */
+.progress-bar { height: 3px; background: #0f3460; }
+.progress-fill { height: 100%; background: #e94560; width: 0%; transition: width 0.3s; }
+
+/* Main layout */
+.main { display: flex; flex: 1; overflow: hidden; }
+
+/* Canvas area */
+.canvas-area { flex: 1; display: flex; flex-direction: column; position: relative; background: #111; }
+.canvas-container { flex: 1; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+canvas { cursor: crosshair; }
+
+/* Sidebar */
+.sidebar { width: 250px; background: #16213e; display: flex; flex-direction: column; border-left: 1px solid #333; }
+.sidebar-header { padding: 10px; font-weight: 600; border-bottom: 1px solid #333; font-size: 14px; }
+.bbox-list { flex: 1; overflow-y: auto; padding: 4px; }
+.bbox-item { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px; margin: 2px 0; background: #0f3460; border-radius: 4px; font-size: 13px; cursor: pointer; border: 2px solid transparent; }
+.bbox-item.selected { border-color: #e94560; }
+.bbox-item:hover { background: #1a4a7a; }
+.bbox-item .bbox-label { flex: 1; }
+.bbox-item .bbox-conf { font-size: 11px; color: #888; margin-right: 8px; }
+.bbox-item .bbox-delete { color: #e94560; cursor: pointer; font-weight: bold; font-size: 16px; padding: 0 4px; }
+.bbox-item .bbox-delete:hover { color: #ff6b81; }
+
+/* Nav bar */
+.nav-bar { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 8px; background: #16213e; border-top: 1px solid #333; }
+.nav-bar .nav-info { font-size: 14px; min-width: 100px; text-align: center; }
+.nav-bar .filename { font-size: 12px; color: #888; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Status */
+.status { padding: 4px 12px; background: #0f3460; font-size: 12px; color: #aaa; }
+
+/* Shortcuts help */
+.shortcuts { padding: 8px; font-size: 11px; color: #666; border-top: 1px solid #333; }
+.shortcuts kbd { background: #333; padding: 1px 4px; border-radius: 2px; color: #aaa; }
+</style>
+</head>
+<body>
+
+<!-- Toolbar -->
+<div class="toolbar">
+  <input type="text" id="dirPath" placeholder="/path/to/images" value="" onkeydown="if(event.key==='Enter') loadDirectory()">
+  <button class="btn btn-secondary" onclick="loadDirectory()">Load</button>
+
+  <div class="backend-group">
+    <label>Backend:</label>
+    <select id="backendSelect" onchange="onBackendChange()">
+      <option value="yolo">YOLO (Fast)</option>
+      <option value="vlm">VLM (Flexible)</option>
+    </select>
+    <span class="backend-indicator offline" id="backendStatus">checking...</span>
+  </div>
+
+  <div class="conf-group" id="confGroup">
+    <label>Conf:</label>
+    <input type="range" id="confSlider" min="0.1" max="0.9" step="0.05" value="0.25" oninput="updateConfValue()">
+    <span class="conf-value" id="confValue">0.25</span>
+  </div>
+
+  <input type="text" id="promptInput" placeholder="VLM prompt (for VLM backend only)">
+  <button class="btn btn-yolo" id="inferBtn" onclick="startInference()" disabled>Run Inference</button>
+</div>
+<div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+
+<!-- Main -->
+<div class="main">
+  <div class="canvas-area">
+    <div class="canvas-container" id="canvasContainer">
+      <canvas id="canvas"></canvas>
+    </div>
+  </div>
+  <div class="sidebar">
+    <div class="sidebar-header">
+      Bounding Boxes <span id="bboxCount">(0)</span>
+      <label style="float:right;font-size:12px;font-weight:normal;cursor:pointer;">
+        <input type="checkbox" id="showBboxes" onchange="render()"> Show
+      </label>
+    </div>
+    <div class="bbox-list" id="bboxList"></div>
+    <div class="shortcuts">
+      <kbd>A</kbd>/<kbd>D</kbd> or <kbd>←</kbd>/<kbd>→</kbd> Navigate<br>
+      <kbd>Del</kbd> Delete selected bbox<br>
+      <kbd>H</kbd> Toggle hide bboxes<br>
+      <kbd>Esc</kbd> Cancel drawing<br>
+      Click + drag on image to add bbox
+    </div>
+  </div>
+</div>
+
+<!-- Nav -->
+<div class="nav-bar">
+  <button class="btn btn-secondary" onclick="navigate(-1)">◄ Prev</button>
+  <div class="nav-info" id="navInfo">0 / 0</div>
+  <button class="btn btn-secondary" onclick="navigate(1)">Next ►</button>
+  <div class="filename" id="filename">No images loaded</div>
+</div>
+<div class="status" id="status">Ready</div>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+let images = [];
+let currentIndex = 0;
+let annotations = {}; // {filename: [{class_id, label, x_center, y_center, width, height}]}
+let selectedBbox = -1;
+let currentImage = null; // HTMLImageElement
+let backends = { yolo: { available: false }, vlm: { available: false } };
+
+// Drawing state
+let isDrawing = false;
+let drawStart = null; // {x, y} in image-normalized coords (0-1)
+let drawCurrent = null;
+
+// Canvas scaling
+let scale = 1;
+let offsetX = 0;
+let offsetY = 0;
+let imgW = 0;
+let imgH = 0;
+
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+// Set default VLM prompt
+document.getElementById("promptInput").value =
+  'Detect all people in this image. For each person, output exactly ONE bounding box ' +
+  'that tightly covers their full body. Do NOT output multiple boxes for the same person. ' +
+  'Do NOT output overlapping boxes. Output a JSON array only.\n' +
+  'Format: [{"bbox_2d": [x1,y1,x2,y2], "label": "person"}, ...]\n' +
+  'Coordinates are normalized 0-1000. If no people are visible, output: []';
+
+// ── Backend management ────────────────────────────────────────────────────
+async function checkBackends() {
+  try {
+    const res = await fetch("/api/backends");
+    backends = await res.json();
+    updateBackendUI();
+  } catch (e) {
+    console.error("Failed to check backends:", e);
+  }
+}
+
+function updateBackendUI() {
+  const select = document.getElementById("backendSelect");
+  const status = document.getElementById("backendStatus");
+  const inferBtn = document.getElementById("inferBtn");
+  const confGroup = document.getElementById("confGroup");
+  const promptInput = document.getElementById("promptInput");
+
+  const backend = select.value;
+  const info = backends[backend] || {};
+
+  // Update status indicator
+  if (info.available) {
+    status.textContent = "online";
+    status.className = `backend-indicator ${backend}`;
+  } else {
+    status.textContent = "offline";
+    status.className = "backend-indicator offline";
+  }
+
+  // Update button style
+  inferBtn.className = backend === "yolo" ? "btn btn-yolo" : "btn btn-vlm";
+  inferBtn.textContent = backend === "yolo" ? "Run YOLO" : "Run VLM";
+
+  // Show/hide conf slider (YOLO only)
+  confGroup.style.display = backend === "yolo" ? "flex" : "none";
+
+  // Show/hide prompt input (VLM only - but keep visible, just indicate)
+  promptInput.style.opacity = backend === "vlm" ? "1" : "0.5";
+  promptInput.placeholder = backend === "vlm"
+    ? "VLM prompt..."
+    : "Prompt not used for YOLO";
+}
+
+function onBackendChange() {
+  updateBackendUI();
+}
+
+function updateConfValue() {
+  const val = document.getElementById("confSlider").value;
+  document.getElementById("confValue").textContent = val;
+}
+
+// Check backends on load
+checkBackends();
+
+// ── Directory loading ──────────────────────────────────────────────────────
+async function loadDirectory() {
+  const path = document.getElementById("dirPath").value.trim();
+  if (!path) { setStatus("Enter a directory path"); return; }
+
+  setStatus("Loading directory...");
+  try {
+    const res = await fetch("/api/load-directory", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({path}),
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      setStatus(`Error: ${err.detail || res.statusText}`);
+      return;
+    }
+    const data = await res.json();
+    images = data.images || [];
+    annotations = {};
+    currentIndex = 0;
+    console.log("loadDirectory: loaded", images.length, "images");
+    document.getElementById("inferBtn").disabled = images.length === 0;
+    setStatus(`Loaded ${images.length} images`);
+    if (images.length > 0) loadImage(0);
+  } catch (e) {
+    setStatus(`Connection error: ${e.message}`);
+  }
+}
+
+// ── Image loading ──────────────────────────────────────────────────────────
+async function loadImage(index) {
+  if (index < 0 || index >= images.length) {
+    console.log("loadImage: invalid index", index, "images.length:", images.length);
+    return;
+  }
+  currentIndex = index;
+  selectedBbox = -1;
+  const filename = images[index];
+  console.log("loadImage:", index, filename);
+
+  // Load annotations first
+  try {
+    const res = await fetch(`/api/annotations/${filename}`);
+    const data = await res.json();
+    annotations[filename] = data.annotations || [];
+  } catch (e) {
+    console.error("Failed to load annotations:", e);
+    annotations[filename] = [];
+  }
+  updateUI();
+
+  // Then load image and render with annotations
+  const img = new Image();
+  img.onload = () => {
+    currentImage = img;
+    imgW = img.naturalWidth;
+    imgH = img.naturalHeight;
+    resizeCanvas();
+    render();
+  };
+  img.onerror = (e) => {
+    console.error("Failed to load image:", filename, e);
+    setStatus(`Failed to load image: ${filename}`);
+  };
+  img.src = `/api/image/${filename}`;
+}
+
+function navigate(delta) {
+  console.log("navigate:", delta, "currentIndex:", currentIndex, "images.length:", images.length);
+  const newIndex = currentIndex + delta;
+  if (newIndex >= 0 && newIndex < images.length) {
+    loadImage(newIndex);
+  } else {
+    console.log("navigate: out of bounds", newIndex);
+  }
+}
+
+// ── Canvas rendering ───────────────────────────────────────────────────────
+function resizeCanvas() {
+  const container = document.getElementById("canvasContainer");
+  const cw = container.clientWidth;
+  const ch = container.clientHeight;
+
+  scale = Math.min(cw / imgW, ch / imgH);
+  const drawW = imgW * scale;
+  const drawH = imgH * scale;
+  offsetX = (cw - drawW) / 2;
+  offsetY = (ch - drawH) / 2;
+
+  canvas.width = cw;
+  canvas.height = ch;
+}
+
+function render() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!currentImage) return;
+
+  // Draw image
+  const drawW = imgW * scale;
+  const drawH = imgH * scale;
+  ctx.drawImage(currentImage, offsetX, offsetY, drawW, drawH);
+
+  // Draw bboxes (skip if hidden, but always show rubber-band)
+  const showBboxes = document.getElementById("showBboxes").checked;
+  const filename = images[currentIndex];
+  const bboxes = annotations[filename] || [];
+
+  // Fade existing bboxes while drawing
+  const bboxOpacity = isDrawing ? 0.15 : 1.0;
+
+  if (showBboxes || isDrawing && showBboxes) {
+    ctx.save();
+    ctx.globalAlpha = bboxOpacity;
+
+    bboxes.forEach((bbox, i) => {
+      const x1 = offsetX + (bbox.x_center - bbox.width / 2) * imgW * scale;
+      const y1 = offsetY + (bbox.y_center - bbox.height / 2) * imgH * scale;
+      const w = bbox.width * imgW * scale;
+      const h = bbox.height * imgH * scale;
+
+      const isSelected = i === selectedBbox;
+      ctx.strokeStyle = isSelected ? "#e94560" : "#00ff88";
+      ctx.lineWidth = isSelected ? 3 : 2;
+      ctx.strokeRect(x1, y1, w, h);
+
+      // Label background
+      const label = bbox.label || "person";
+      const conf = bbox.confidence ? ` ${(bbox.confidence * 100).toFixed(0)}%` : "";
+      const labelText = label + conf;
+      ctx.font = "bold 12px sans-serif";
+      const textW = ctx.measureText(labelText).width + 20; // +20 for X button
+      ctx.fillStyle = isSelected ? "#e94560" : "#00ff88";
+      ctx.fillRect(x1, y1 - 18, textW, 18);
+
+      // Label text
+      ctx.fillStyle = "#000";
+      ctx.fillText(labelText, x1 + 2, y1 - 5);
+
+      // X delete button
+      ctx.fillStyle = "#000";
+      ctx.font = "bold 14px sans-serif";
+      ctx.fillText("✕", x1 + textW - 16, y1 - 4);
+    });
+
+    ctx.restore();
+  }
+
+  // Draw rubber-band rect while drawing
+  if (isDrawing && drawStart && drawCurrent) {
+    const x1 = offsetX + drawStart.x * imgW * scale;
+    const y1 = offsetY + drawStart.y * imgH * scale;
+    const x2 = offsetX + drawCurrent.x * imgW * scale;
+    const y2 = offsetY + drawCurrent.y * imgH * scale;
+
+    ctx.strokeStyle = "#ffdd57";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 5]);
+    ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    ctx.setLineDash([]);
+  }
+}
+
+// ── Mouse → image coordinates ──────────────────────────────────────────────
+function canvasToImage(e) {
+  const rect = canvas.getBoundingClientRect();
+  const cx = e.clientX - rect.left;
+  const cy = e.clientY - rect.top;
+  const ix = (cx - offsetX) / (imgW * scale);
+  const iy = (cy - offsetY) / (imgH * scale);
+  return {x: ix, y: iy};
+}
+
+function isInImage(pt) {
+  return pt.x >= 0 && pt.x <= 1 && pt.y >= 0 && pt.y <= 1;
+}
+
+// ── Mouse handlers ─────────────────────────────────────────────────────────
+canvas.addEventListener("mousedown", (e) => {
+  if (!currentImage) return;
+  const pt = canvasToImage(e);
+  if (!isInImage(pt)) return;
+
+  const showBboxes = document.getElementById("showBboxes").checked;
+  const filename = images[currentIndex];
+  const bboxes = annotations[filename] || [];
+
+  // Only allow bbox selection/delete when bboxes are visible
+  if (showBboxes) {
+    // Check if clicked on X delete button
+    for (let i = bboxes.length - 1; i >= 0; i--) {
+      const bbox = bboxes[i];
+      const x1 = offsetX + (bbox.x_center - bbox.width / 2) * imgW * scale;
+      const y1 = offsetY + (bbox.y_center - bbox.height / 2) * imgH * scale;
+      const w = bbox.width * imgW * scale;
+
+      const label = bbox.label || "person";
+      const conf = bbox.confidence ? ` ${(bbox.confidence * 100).toFixed(0)}%` : "";
+      const labelText = label + conf;
+      ctx.font = "bold 12px sans-serif";
+      const textW = ctx.measureText(labelText).width + 20;
+
+      const rect = canvas.getBoundingClientRect();
+      const cx = e.clientX - rect.left;
+      const cy = e.clientY - rect.top;
+
+      // Check X button area
+      if (cx >= x1 + textW - 20 && cx <= x1 + textW && cy >= y1 - 18 && cy <= y1) {
+        deleteBbox(i);
+        return;
+      }
+    }
+
+    // Check if clicked on existing bbox (select it)
+    for (let i = bboxes.length - 1; i >= 0; i--) {
+      const bbox = bboxes[i];
+      const bx1 = bbox.x_center - bbox.width / 2;
+      const by1 = bbox.y_center - bbox.height / 2;
+      const bx2 = bbox.x_center + bbox.width / 2;
+      const by2 = bbox.y_center + bbox.height / 2;
+
+      if (pt.x >= bx1 && pt.x <= bx2 && pt.y >= by1 && pt.y <= by2) {
+        selectedBbox = (selectedBbox === i) ? -1 : i;
+        render();
+        updateBboxList();
+        return;
+      }
+    }
+  }
+
+  // Start drawing new bbox (always works)
+  isDrawing = true;
+  drawStart = pt;
+  drawCurrent = pt;
+  selectedBbox = -1;
+  updateBboxList();
+});
+
+canvas.addEventListener("mousemove", (e) => {
+  if (!isDrawing) return;
+  drawCurrent = canvasToImage(e);
+  // Clamp to image bounds
+  drawCurrent.x = Math.max(0, Math.min(1, drawCurrent.x));
+  drawCurrent.y = Math.max(0, Math.min(1, drawCurrent.y));
+  render();
+});
+
+canvas.addEventListener("mouseup", (e) => {
+  if (!isDrawing || !drawStart) return;
+  isDrawing = false;
+
+  const end = canvasToImage(e);
+  end.x = Math.max(0, Math.min(1, end.x));
+  end.y = Math.max(0, Math.min(1, end.y));
+
+  const x1 = Math.min(drawStart.x, end.x);
+  const y1 = Math.min(drawStart.y, end.y);
+  const x2 = Math.max(drawStart.x, end.x);
+  const y2 = Math.max(drawStart.y, end.y);
+
+  const w = x2 - x1;
+  const h = y2 - y1;
+
+  // Ignore tiny accidental clicks
+  if (w < 0.005 || h < 0.005) {
+    drawStart = null;
+    drawCurrent = null;
+    render();
+    return;
+  }
+
+  const filename = images[currentIndex];
+  if (!annotations[filename]) annotations[filename] = [];
+
+  annotations[filename].push({
+    class_id: 0,
+    label: "person",
+    x_center: parseFloat(((x1 + x2) / 2).toFixed(6)),
+    y_center: parseFloat(((y1 + y2) / 2).toFixed(6)),
+    width: parseFloat(w.toFixed(6)),
+    height: parseFloat(h.toFixed(6)),
+  });
+
+  selectedBbox = annotations[filename].length - 1;
+  drawStart = null;
+  drawCurrent = null;
+  saveAnnotations();
+  render();
+  updateBboxList();
+});
+
+// ── Keyboard ───────────────────────────────────────────────────────────────
+document.addEventListener("keydown", (e) => {
+  // Don't capture keys when typing in inputs
+  if (e.target.tagName === "INPUT") return;
+
+  if (e.key === "a" || e.key === "ArrowLeft") {
+    navigate(-1);
+  } else if (e.key === "d" || e.key === "ArrowRight") {
+    navigate(1);
+  } else if (e.key === "Delete" || e.key === "Backspace") {
+    if (selectedBbox >= 0) deleteBbox(selectedBbox);
+  } else if (e.key === "h" || e.key === "H") {
+    const cb = document.getElementById("showBboxes");
+    cb.checked = !cb.checked;
+    render();
+  } else if (e.key === "Escape") {
+    isDrawing = false;
+    drawStart = null;
+    drawCurrent = null;
+    selectedBbox = -1;
+    render();
+    updateBboxList();
+  }
+});
+
+// ── Bbox operations ────────────────────────────────────────────────────────
+function deleteBbox(index) {
+  const filename = images[currentIndex];
+  const bboxes = annotations[filename] || [];
+  if (index < 0 || index >= bboxes.length) return;
+
+  bboxes.splice(index, 1);
+  selectedBbox = -1;
+  saveAnnotations();
+  render();
+  updateBboxList();
+}
+
+async function saveAnnotations() {
+  const filename = images[currentIndex];
+  const bboxes = annotations[filename] || [];
+  await fetch(`/api/annotations/${filename}`, {
+    method: "PUT",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({annotations: bboxes}),
+  });
+}
+
+// ── Inference ──────────────────────────────────────────────────────────────
+let pollInterval = null;
+
+async function startInference() {
+  const backend = document.getElementById("backendSelect").value;
+  const prompt = document.getElementById("promptInput").value.trim();
+  const confThreshold = parseFloat(document.getElementById("confSlider").value);
+
+  // Check if backend is available
+  if (!backends[backend]?.available) {
+    setStatus(`${backend.toUpperCase()} backend is offline!`);
+    return;
+  }
+
+  // VLM requires a prompt
+  if (backend === "vlm" && !prompt) {
+    setStatus("Enter a prompt for VLM");
+    return;
+  }
+
+  document.getElementById("inferBtn").disabled = true;
+  setStatus(`Starting ${backend.toUpperCase()} inference...`);
+
+  try {
+    const res = await fetch("/api/infer", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        prompt: prompt,
+        batch_size: 8,
+        backend: backend,
+        conf_threshold: confThreshold,
+      }),
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      setStatus(`Inference failed: ${err.detail || res.statusText}`);
+      document.getElementById("inferBtn").disabled = false;
+      return;
+    }
+
+    const data = await res.json();
+    if (!data.job_id) {
+      setStatus("Error: no job_id returned");
+      document.getElementById("inferBtn").disabled = false;
+      return;
+    }
+    pollInterval = setInterval(() => pollInference(data.job_id, backend), 500);
+  } catch (e) {
+    setStatus(`Error: ${e.message}`);
+    document.getElementById("inferBtn").disabled = false;
+  }
+}
+
+async function pollInference(jobId, backend) {
+  const res = await fetch(`/api/infer/status/${jobId}`);
+  const job = await res.json();
+
+  const pct = job.total > 0 ? (job.progress / job.total * 100) : 0;
+  document.getElementById("progressFill").style.width = pct + "%";
+  setStatus(`[${backend.toUpperCase()}] ${job.progress}/${job.total} images processed`);
+
+  if (job.status === "done" || job.status === "error") {
+    clearInterval(pollInterval);
+    document.getElementById("inferBtn").disabled = false;
+    document.getElementById("progressFill").style.width = "0%";
+
+    if (job.status === "done") {
+      setStatus(`${backend.toUpperCase()} inference complete! ${job.total} images processed.`);
+      // Reload current image annotations
+      loadImage(currentIndex);
+    } else {
+      setStatus(`Inference error: ${job.error || "unknown"}`);
+    }
+  }
+}
+
+// ── UI updates ─────────────────────────────────────────────────────────────
+function updateUI() {
+  const filename = images[currentIndex] || "";
+  document.getElementById("navInfo").textContent = `${currentIndex + 1} / ${images.length}`;
+  document.getElementById("filename").textContent = filename;
+  updateBboxList();
+}
+
+function updateBboxList() {
+  const filename = images[currentIndex];
+  const bboxes = annotations[filename] || [];
+  const list = document.getElementById("bboxList");
+  document.getElementById("bboxCount").textContent = `(${bboxes.length})`;
+
+  list.innerHTML = bboxes.map((bbox, i) => {
+    const conf = bbox.confidence ? `<span class="bbox-conf">${(bbox.confidence * 100).toFixed(0)}%</span>` : "";
+    return `
+    <div class="bbox-item ${i === selectedBbox ? 'selected' : ''}"
+         onclick="selectBbox(${i})">
+      <span class="bbox-label">${bbox.label || 'person'} #${i + 1}</span>
+      ${conf}
+      <span class="bbox-delete" onclick="event.stopPropagation(); deleteBbox(${i})">✕</span>
+    </div>
+  `}).join("");
+}
+
+function selectBbox(index) {
+  selectedBbox = (selectedBbox === index) ? -1 : index;
+  render();
+  updateBboxList();
+}
+
+function setStatus(msg) {
+  document.getElementById("status").textContent = msg;
+}
+
+// ── Resize handling ────────────────────────────────────────────────────────
+window.addEventListener("resize", () => {
+  if (currentImage) {
+    resizeCanvas();
+    render();
+  }
+});
+
+// ── Initialize ─────────────────────────────────────────────────────────────
+updateBackendUI();
+</script>
+</body>
+</html>
