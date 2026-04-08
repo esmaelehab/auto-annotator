@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+venv/
+.venv/
+
+# Logs
+*.log
+
+# Model weights (large binary files)
+model_repository/
+*.onnx
+*.engine
+*.plan
+
+# Sample/test data (large annotation files)
+_annotations.coco.json
+_annotations.coco.modified.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
