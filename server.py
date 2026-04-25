@@ -155,6 +155,61 @@ async def get_annotations(filename: str):
     return {"annotations": state["annotations"].get(filename, [])}
 
 
+@app.delete("/api/image/{filename}")
+async def delete_image(filename: str):
+    """Delete an image and its corresponding label file from disk and state."""
+    if state["image_dir"] is None:
+        raise HTTPException(400, "No directory loaded")
+    if filename not in state["image_list"]:
+        raise HTTPException(404, "Image not in loaded list")
+
+    image_dir = state["image_dir"]
+    img_path = image_dir / filename
+
+    # Determine labels dir
+    if image_dir.name == "images":
+        labels_dir = image_dir.parent / "labels"
+    else:
+        labels_dir = image_dir / "labels"
+    label_path = labels_dir / (Path(filename).stem + ".txt")
+
+    # Delete files from disk
+    deleted = []
+    if img_path.exists():
+        img_path.unlink()
+        deleted.append(str(img_path))
+    if label_path.exists():
+        label_path.unlink()
+        deleted.append(str(label_path))
+
+    # Remove from in-memory state
+    state["image_list"].remove(filename)
+    state["annotations"].pop(filename, None)
+
+    # For COCO format, also remove from coco_data and save
+    if state["annotation_format"] == "coco" and state["coco_data"]:
+        coco_images = state["coco_data"].get("images", [])
+        img_id = None
+        for i, img_info in enumerate(coco_images):
+            if Path(img_info["file_name"]).name == filename:
+                img_id = img_info["id"]
+                coco_images.pop(i)
+                break
+        if img_id is not None:
+            state["coco_data"]["annotations"] = [
+                a for a in state["coco_data"].get("annotations", [])
+                if a["image_id"] != img_id
+            ]
+            save_coco_to_disk()
+
+    print(f"Deleted image: {filename} (files: {deleted})")
+    return {
+        "status": "deleted",
+        "deleted_files": deleted,
+        "remaining": len(state["image_list"]),
+    }
+
+
 @app.get("/api/annotation-counts")
 async def get_annotation_counts():
     """Return annotation count per image for quick overview."""
