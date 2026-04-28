@@ -70,6 +70,7 @@ canvas { cursor: crosshair; }
 .bbox-item .bbox-conf { font-size: 11px; color: #888; margin-right: 8px; }
 .bbox-item .bbox-delete { color: #e94560; cursor: pointer; font-weight: bold; font-size: 16px; padding: 0 4px; }
 .bbox-item .bbox-delete:hover { color: #ff6b81; }
+.bbox-item .bbox-reclass { background: #0f3460; color: #eee; border: 1px solid #e94560; border-radius: 3px; font-size: 12px; padding: 2px 4px; cursor: pointer; flex: 1; }
 
 /* Nav bar */
 .nav-bar { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 8px; background: #16213e; border-top: 1px solid #333; }
@@ -82,6 +83,21 @@ canvas { cursor: crosshair; }
 /* Shortcuts help */
 .shortcuts { padding: 8px; font-size: 11px; color: #666; border-top: 1px solid #333; }
 .shortcuts kbd { background: #333; padding: 1px 4px; border-radius: 2px; color: #aaa; }
+
+/* Class filter */
+.class-filter { border-bottom: 1px solid #333; }
+.class-filter-toggle { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; cursor: pointer; font-size: 13px; color: #ccc; user-select: none; }
+.class-filter-toggle:hover { background: #1a4a7a; }
+.class-filter-toggle .arrow { font-size: 10px; transition: transform 0.2s; }
+.class-filter-toggle .arrow.open { transform: rotate(180deg); }
+.class-filter-body { max-height: 0; overflow: hidden; transition: max-height 0.25s ease; }
+.class-filter-body.open { max-height: 300px; overflow-y: auto; }
+.class-filter-item { display: flex; align-items: center; gap: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+.class-filter-item:hover { background: #1a4a7a; }
+.class-filter-item input[type=checkbox] { accent-color: #e94560; cursor: pointer; }
+.class-filter-item .cf-color { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.class-filter-actions { display: flex; padding: 6px 10px; gap: 6px; }
+.class-filter-actions .btn { flex: 1; font-size: 11px; padding: 4px 0; }
 
 /* Modal overlay */
 .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 1000; align-items: center; justify-content: center; }
@@ -167,6 +183,18 @@ canvas { cursor: crosshair; }
         <option value="hide">Hide All</option>
       </select>
     </div>
+    <div class="class-filter">
+      <div class="class-filter-toggle" onclick="toggleClassFilter()">
+        <span>Filter by class</span>
+        <span class="arrow" id="cfArrow">▼</span>
+      </div>
+      <div class="class-filter-body" id="cfBody">
+        <div id="cfItems"></div>
+        <div class="class-filter-actions">
+          <button class="btn btn-danger" onclick="deleteByClass()" id="cfDeleteBtn" disabled>Delete selected</button>
+        </div>
+      </div>
+    </div>
     <div class="bbox-list" id="bboxList"></div>
     <div class="shortcuts">
       <kbd>A</kbd>/<kbd>D</kbd> or <kbd>←</kbd>/<kbd>→</kbd> Navigate<br>
@@ -174,6 +202,7 @@ canvas { cursor: crosshair; }
       <kbd>Shift+Del</kbd> / <kbd>Shift+D</kbd> Delete image + labels<br>
       <kbd>H</kbd> Toggle hide bboxes<br>
       <kbd>Esc</kbd> Cancel drawing<br>
+      Use class filter to bulk-delete by class<br>
       Click + drag on image to add bbox
     </div>
   </div>
@@ -602,26 +631,7 @@ function render() {
       ctx.fillStyle = color;
       ctx.globalAlpha = opacity * 0.08;
       ctx.fillRect(x1, y1, w, h);
-      ctx.globalAlpha = opacity;
 
-      // Label background
-      const label = bbox.label || getCategoryName(bbox.class_id || 0);
-      const conf = bbox.confidence ? ` ${(bbox.confidence * 100).toFixed(0)}%` : "";
-      const labelText = label + conf;
-      ctx.font = "bold 12px sans-serif";
-      const textW = ctx.measureText(labelText).width + 20;
-      ctx.fillStyle = color;
-      ctx.fillRect(x1, y1 - 18, textW, 18);
-
-      // Label text
-      ctx.fillStyle = isSelected || isHovered ? "#000" : "#fff";
-      ctx.fillText(labelText, x1 + 2, y1 - 5);
-
-      // X delete button
-      ctx.fillStyle = isSelected || isHovered ? "#000" : "#fff";
-      ctx.font = "bold 14px sans-serif";
-      ctx.fillText("✕", x1 + textW - 16, y1 - 4);
-      
       ctx.restore();
     });
   }
@@ -676,37 +686,10 @@ canvas.addEventListener("mousedown", (e) => {
   const filename = images[currentIndex];
   const bboxes = annotations[filename] || [];
 
-  // Only allow selection/delete when in "show" or "hover" mode
+  // Only allow selection when in "show" or "hover" mode
   if (viewMode === "show" || viewMode === "hover") {
-    // Check if clicked on X delete button
-    for (let i = bboxes.length - 1; i >= 0; i--) {
-      const bbox = bboxes[i];
-      // In hover mode, only the currently hovered one is interactive
-      if (viewMode === "hover" && i !== hoveredBbox) continue;
-
-      const x1 = offsetX + (bbox.x_center - bbox.width / 2) * imgW * scale;
-      const y1 = offsetY + (bbox.y_center - bbox.height / 2) * imgH * scale;
-      const w = bbox.width * imgW * scale;
-
-      const label = bbox.label || getCategoryName(bbox.class_id || 0);
-      const conf = bbox.confidence ? ` ${(bbox.confidence * 100).toFixed(0)}%` : "";
-      const labelText = label + conf;
-      ctx.font = "bold 12px sans-serif";
-      const textW = ctx.measureText(labelText).width + 20;
-
-      const rect = canvas.getBoundingClientRect();
-      const cx = e.clientX - rect.left;
-      const cy = e.clientY - rect.top;
-
-      // Check X button area
-      if (cx >= x1 + textW - 20 && cx <= x1 + textW && cy >= y1 - 18 && cy <= y1) {
-        deleteBbox(i);
-        return;
-      }
-    }
-
-    // Check if clicked on existing bbox (select it) - only in "show" mode
-    if (viewMode === "show") {
+    // Check if clicked on existing bbox (select it)
+    if (viewMode === "show" || viewMode === "hover") {
       for (let i = bboxes.length - 1; i >= 0; i--) {
         const bbox = bboxes[i];
         const bx1 = bbox.x_center - bbox.width / 2;
@@ -765,25 +748,12 @@ canvas.addEventListener("mousemove", (e) => {
 
   for (let i = bboxes.length - 1; i >= 0; i--) {
     const bbox = bboxes[i];
-    
-    // Calculate canvas coordinates for precise hit testing including label
     const x1 = offsetX + (bbox.x_center - bbox.width / 2) * imgW * scale;
     const y1 = offsetY + (bbox.y_center - bbox.height / 2) * imgH * scale;
     const w = bbox.width * imgW * scale;
     const h = bbox.height * imgH * scale;
 
-    // Label area hit test
-    const label = bbox.label || getCategoryName(bbox.class_id || 0);
-    const conf = bbox.confidence ? ` ${(bbox.confidence * 100).toFixed(0)}%` : "";
-    const labelText = label + conf;
-    ctx.font = "bold 12px sans-serif";
-    const textW = ctx.measureText(labelText).width + 20;
-
-    // Check main box AND label area above it
-    const isInBox = cx >= x1 && cx <= x1 + w && cy >= y1 && cy <= y1 + h;
-    const isInLabel = cx >= x1 && cx <= x1 + textW && cy >= y1 - 18 && cy <= y1;
-
-    if (isInBox || isInLabel) {
+    if (cx >= x1 && cx <= x1 + w && cy >= y1 && cy <= y1 + h) {
       newHover = i;
       break;
     }
@@ -1062,19 +1032,46 @@ function updateBboxList() {
   const list = document.getElementById("bboxList");
   document.getElementById("bboxCount").textContent = `(${bboxes.length})`;
 
+  // Refresh class filter if open
+  if (document.getElementById("cfBody").classList.contains("open")) buildClassFilter();
+
   list.innerHTML = bboxes.map((bbox, i) => {
     const conf = bbox.confidence ? `<span class="bbox-conf">${(bbox.confidence * 100).toFixed(0)}%</span>` : "";
     const label = bbox.label || getCategoryName(bbox.class_id || 0);
     const color = classColor(bbox.class_id || 0);
+    const isSel = i === selectedBbox;
+
+    let labelHtml;
+    if (isSel && categories.length > 0) {
+      const opts = categories.map(c =>
+        `<option value="${c.id}" ${c.id === (bbox.class_id ?? 0) ? 'selected' : ''}>${c.name}</option>`
+      ).join("");
+      labelHtml = `<select class="bbox-reclass" onclick="event.stopPropagation()" onchange="reclassBbox(${i}, this.value)">${opts}</select>`;
+    } else {
+      labelHtml = `<span class="bbox-label">${label} #${i + 1}</span>`;
+    }
+
     return `
-    <div class="bbox-item ${i === selectedBbox ? 'selected' : ''}"
+    <div class="bbox-item ${isSel ? 'selected' : ''}"
          onclick="selectBbox(${i})">
       <span class="bbox-color" style="background:${color}"></span>
-      <span class="bbox-label">${label} #${i + 1}</span>
+      ${labelHtml}
       ${conf}
       <span class="bbox-delete" onclick="event.stopPropagation(); deleteBbox(${i})">✕</span>
     </div>
   `}).join("");
+}
+
+function reclassBbox(index, newClassId) {
+  const filename = images[currentIndex];
+  const bboxes = annotations[filename] || [];
+  if (index < 0 || index >= bboxes.length) return;
+  const id = parseInt(newClassId);
+  bboxes[index].class_id = id;
+  bboxes[index].label = getCategoryName(id);
+  saveAnnotations();
+  render();
+  updateBboxList();
 }
 
 function selectBbox(index) {
@@ -1085,6 +1082,90 @@ function selectBbox(index) {
 
 function setStatus(msg) {
   document.getElementById("status").textContent = msg;
+}
+
+// ── Class filter / bulk delete ─────────────────────────────────────────────
+function toggleClassFilter() {
+  const body = document.getElementById("cfBody");
+  const arrow = document.getElementById("cfArrow");
+  body.classList.toggle("open");
+  arrow.classList.toggle("open");
+  if (body.classList.contains("open")) buildClassFilter();
+}
+
+function buildClassFilter() {
+  const filename = images[currentIndex];
+  const bboxes = annotations[filename] || [];
+  const container = document.getElementById("cfItems");
+
+  // Collect unique classes present in this image
+  const classIds = new Map(); // id → {name, count}
+  bboxes.forEach(b => {
+    const id = b.class_id ?? 0;
+    if (!classIds.has(id)) {
+      classIds.set(id, { name: b.label || getCategoryName(id), count: 0 });
+    }
+    classIds.get(id).count++;
+  });
+
+  if (classIds.size === 0) {
+    container.innerHTML = '<div style="padding:8px 10px;font-size:12px;color:#666;">No annotations</div>';
+    document.getElementById("cfDeleteBtn").disabled = true;
+    return;
+  }
+
+  let html = `<label class="class-filter-item" style="border-bottom:1px solid #333;font-weight:600;">
+    <input type="checkbox" id="cfAll" onchange="cfToggleAll(this.checked)"> All (${bboxes.length})
+  </label>`;
+
+  const sorted = [...classIds.entries()].sort((a, b) => a[0] - b[0]);
+  for (const [id, info] of sorted) {
+    html += `<label class="class-filter-item">
+      <input type="checkbox" class="cf-class-cb" value="${id}" onchange="cfUpdateBtn()">
+      <span class="cf-color" style="background:${classColor(id)}"></span>
+      ${info.name} (${info.count})
+    </label>`;
+  }
+  container.innerHTML = html;
+  cfUpdateBtn();
+}
+
+function cfToggleAll(checked) {
+  document.querySelectorAll(".cf-class-cb").forEach(cb => cb.checked = checked);
+  cfUpdateBtn();
+}
+
+function cfUpdateBtn() {
+  const anyChecked = document.querySelectorAll(".cf-class-cb:checked").length > 0;
+  const allCb = document.getElementById("cfAll");
+  const allCbs = document.querySelectorAll(".cf-class-cb");
+  if (allCb) allCb.checked = allCbs.length > 0 && document.querySelectorAll(".cf-class-cb:checked").length === allCbs.length;
+  document.getElementById("cfDeleteBtn").disabled = !anyChecked;
+}
+
+function deleteByClass() {
+  const filename = images[currentIndex];
+  const bboxes = annotations[filename] || [];
+  if (bboxes.length === 0) return;
+
+  const selectedIds = new Set(
+    [...document.querySelectorAll(".cf-class-cb:checked")].map(cb => parseInt(cb.value))
+  );
+  if (selectedIds.size === 0) return;
+
+  const toDelete = bboxes.filter(b => selectedIds.has(b.class_id ?? 0)).length;
+  const names = [...selectedIds].map(id => getCategoryName(id)).join(", ");
+
+  const skip = document.getElementById("skipConfirm").checked;
+  if (!skip && !confirm(`Delete ${toDelete} annotation${toDelete > 1 ? 's' : ''} of class [${names}]?`)) return;
+
+  annotations[filename] = bboxes.filter(b => !selectedIds.has(b.class_id ?? 0));
+  selectedBbox = -1;
+  saveAnnotations();
+  render();
+  updateBboxList();
+  buildClassFilter();
+  setStatus(`Deleted ${toDelete} annotations of class [${names}]`);
 }
 
 // ── Resize handling ────────────────────────────────────────────────────────
