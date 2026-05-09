@@ -172,6 +172,7 @@ canvas { cursor: crosshair; }
   <div class="canvas-area">
     <div class="canvas-container" id="canvasContainer">
       <canvas id="canvas"></canvas>
+      <div id="zoomBadge" style="position:absolute;top:8px;right:8px;background:rgba(0,0,0,0.55);color:#fff;font-size:12px;padding:3px 8px;border-radius:3px;pointer-events:none;display:none;">100%</div>
     </div>
   </div>
   <div class="sidebar">
@@ -201,6 +202,8 @@ canvas { cursor: crosshair; }
       <kbd>Del</kbd> Delete selected bbox<br>
       <kbd>Shift+Del</kbd> / <kbd>Shift+D</kbd> Delete image + labels<br>
       <kbd>H</kbd> Toggle hide bboxes<br>
+      <kbd>Wheel</kbd> Zoom · <kbd>+</kbd>/<kbd>-</kbd>/<kbd>0</kbd> Zoom in/out/reset<br>
+      <kbd>Middle-drag</kbd> or <kbd>Shift+drag</kbd> Pan<br>
       <kbd>Esc</kbd> Cancel drawing<br>
       Use class filter to bulk-delete by class<br>
       Click + drag on image to add bbox
@@ -251,6 +254,15 @@ let offsetX = 0;
 let offsetY = 0;
 let imgW = 0;
 let imgH = 0;
+
+// Zoom / pan
+let zoom = 1;
+let panX = 0;
+let panY = 0;
+let isPanning = false;
+let panStart = null;
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 20;
 
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
@@ -530,7 +542,11 @@ async function loadImage(index) {
     currentImage = img;
     imgW = img.naturalWidth;
     imgH = img.naturalHeight;
+    zoom = 1;
+    panX = 0;
+    panY = 0;
     resizeCanvas();
+    updateZoomBadge();
     render();
   };
   img.onerror = (e) => {
@@ -582,14 +598,74 @@ function resizeCanvas() {
   canvas.height = ch;
 }
 
+function getImgRect() {
+  const baseW = imgW * scale;
+  const baseH = imgH * scale;
+  const dispW = baseW * zoom;
+  const dispH = baseH * zoom;
+  const drawX = offsetX - (dispW - baseW) / 2 + panX;
+  const drawY = offsetY - (dispH - baseH) / 2 + panY;
+  return { drawX, drawY, dispW, dispH };
+}
+
+function clampPan() {
+  if (zoom <= 1) {
+    panX = 0;
+    panY = 0;
+    return;
+  }
+  const baseW = imgW * scale;
+  const baseH = imgH * scale;
+  const maxPanX = (baseW * zoom - baseW) / 2;
+  const maxPanY = (baseH * zoom - baseH) / 2;
+  panX = Math.max(-maxPanX, Math.min(maxPanX, panX));
+  panY = Math.max(-maxPanY, Math.min(maxPanY, panY));
+}
+
+function setZoom(newZoom, anchorCx, anchorCy) {
+  newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newZoom));
+  if (newZoom === zoom) return;
+  if (anchorCx == null) anchorCx = canvas.width / 2;
+  if (anchorCy == null) anchorCy = canvas.height / 2;
+
+  // Image-normalized point under the anchor before zoom change.
+  const oldRect = getImgRect();
+  const ptX = (anchorCx - oldRect.drawX) / oldRect.dispW;
+  const ptY = (anchorCy - oldRect.drawY) / oldRect.dispH;
+
+  zoom = newZoom;
+
+  // Solve for pan that keeps that point under the anchor after zoom change.
+  const baseW = imgW * scale;
+  const baseH = imgH * scale;
+  const dispW = baseW * zoom;
+  const dispH = baseH * zoom;
+  panX = anchorCx - ptX * dispW - offsetX + (dispW - baseW) / 2;
+  panY = anchorCy - ptY * dispH - offsetY + (dispH - baseH) / 2;
+  clampPan();
+  updateZoomBadge();
+}
+
+function resetZoom() {
+  zoom = 1;
+  panX = 0;
+  panY = 0;
+  updateZoomBadge();
+}
+
+function updateZoomBadge() {
+  const badge = document.getElementById("zoomBadge");
+  if (!badge) return;
+  badge.textContent = `${Math.round(zoom * 100)}%`;
+  badge.style.display = zoom > 1.001 ? "inline-block" : "none";
+}
+
 function render() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!currentImage) return;
 
-  // Draw image
-  const drawW = imgW * scale;
-  const drawH = imgH * scale;
-  ctx.drawImage(currentImage, offsetX, offsetY, drawW, drawH);
+  const { drawX, drawY, dispW, dispH } = getImgRect();
+  ctx.drawImage(currentImage, drawX, drawY, dispW, dispH);
 
   // Draw bboxes
   const viewMode = document.getElementById("viewMode").value;
@@ -606,7 +682,7 @@ function render() {
       // Logic for visibility in different modes
       if (viewMode === "hide" && !isDrawing) return;
       if (viewMode === "hover" && !isHovered && !isSelected && !isDrawing) return;
-      
+
       // Default lower opacity, full when selected or hovered
       let opacity = 0.45;
       if (isSelected || isHovered) opacity = 1.0;
@@ -615,10 +691,10 @@ function render() {
       ctx.save();
       ctx.globalAlpha = opacity;
 
-      const x1 = offsetX + (bbox.x_center - bbox.width / 2) * imgW * scale;
-      const y1 = offsetY + (bbox.y_center - bbox.height / 2) * imgH * scale;
-      const w = bbox.width * imgW * scale;
-      const h = bbox.height * imgH * scale;
+      const x1 = drawX + (bbox.x_center - bbox.width / 2) * dispW;
+      const y1 = drawY + (bbox.y_center - bbox.height / 2) * dispH;
+      const w = bbox.width * dispW;
+      const h = bbox.height * dispH;
 
       // Per-class color
       const color = isSelected ? "#e94560" : (isHovered ? "#ffdd57" : classColor(bbox.class_id || 0));
@@ -641,10 +717,10 @@ function render() {
     const selClass = getSelectedClass();
     const drawColor = classColor(selClass.class_id);
 
-    const x1 = offsetX + drawStart.x * imgW * scale;
-    const y1 = offsetY + drawStart.y * imgH * scale;
-    const x2 = offsetX + drawCurrent.x * imgW * scale;
-    const y2 = offsetY + drawCurrent.y * imgH * scale;
+    const x1 = drawX + drawStart.x * dispW;
+    const y1 = drawY + drawStart.y * dispH;
+    const x2 = drawX + drawCurrent.x * dispW;
+    const y2 = drawY + drawCurrent.y * dispH;
 
     ctx.strokeStyle = drawColor;
     ctx.lineWidth = 2;
@@ -667,9 +743,8 @@ function canvasToImage(e) {
   const rect = canvas.getBoundingClientRect();
   const cx = e.clientX - rect.left;
   const cy = e.clientY - rect.top;
-  const ix = (cx - offsetX) / (imgW * scale);
-  const iy = (cy - offsetY) / (imgH * scale);
-  return {x: ix, y: iy};
+  const { drawX, drawY, dispW, dispH } = getImgRect();
+  return { x: (cx - drawX) / dispW, y: (cy - drawY) / dispH };
 }
 
 function isInImage(pt) {
@@ -679,6 +754,17 @@ function isInImage(pt) {
 // ── Mouse handlers ─────────────────────────────────────────────────────────
 canvas.addEventListener("mousedown", (e) => {
   if (!currentImage) return;
+
+  // Middle mouse, or Shift/Alt + left, pans the view.
+  if (e.button === 1 || (e.button === 0 && (e.shiftKey || e.altKey))) {
+    e.preventDefault();
+    isPanning = true;
+    panStart = { x: e.clientX, y: e.clientY, startPanX: panX, startPanY: panY };
+    canvas.style.cursor = "grabbing";
+    return;
+  }
+  if (e.button !== 0) return;
+
   const pt = canvasToImage(e);
   if (!isInImage(pt)) return;
 
@@ -717,6 +803,14 @@ canvas.addEventListener("mousedown", (e) => {
 });
 
 canvas.addEventListener("mousemove", (e) => {
+  if (isPanning && panStart) {
+    panX = panStart.startPanX + (e.clientX - panStart.x);
+    panY = panStart.startPanY + (e.clientY - panStart.y);
+    clampPan();
+    render();
+    return;
+  }
+
   if (isDrawing) {
     drawCurrent = canvasToImage(e);
     // Clamp to image bounds
@@ -737,10 +831,10 @@ canvas.addEventListener("mousemove", (e) => {
     return;
   }
 
-  const pt = canvasToImage(e);
   const rect = canvas.getBoundingClientRect();
   const cx = e.clientX - rect.left;
   const cy = e.clientY - rect.top;
+  const { drawX, drawY, dispW, dispH } = getImgRect();
 
   const filename = images[currentIndex];
   const bboxes = annotations[filename] || [];
@@ -748,10 +842,10 @@ canvas.addEventListener("mousemove", (e) => {
 
   for (let i = bboxes.length - 1; i >= 0; i--) {
     const bbox = bboxes[i];
-    const x1 = offsetX + (bbox.x_center - bbox.width / 2) * imgW * scale;
-    const y1 = offsetY + (bbox.y_center - bbox.height / 2) * imgH * scale;
-    const w = bbox.width * imgW * scale;
-    const h = bbox.height * imgH * scale;
+    const x1 = drawX + (bbox.x_center - bbox.width / 2) * dispW;
+    const y1 = drawY + (bbox.y_center - bbox.height / 2) * dispH;
+    const w = bbox.width * dispW;
+    const h = bbox.height * dispH;
 
     if (cx >= x1 && cx <= x1 + w && cy >= y1 && cy <= y1 + h) {
       newHover = i;
@@ -766,6 +860,12 @@ canvas.addEventListener("mousemove", (e) => {
 });
 
 canvas.addEventListener("mouseup", (e) => {
+  if (isPanning) {
+    isPanning = false;
+    panStart = null;
+    canvas.style.cursor = "crosshair";
+    return;
+  }
   if (!isDrawing || !drawStart) return;
   isDrawing = false;
   hoveredBbox = -1;
@@ -813,6 +913,32 @@ canvas.addEventListener("mouseup", (e) => {
   updateBboxList();
 });
 
+canvas.addEventListener("mouseleave", () => {
+  if (isPanning) {
+    isPanning = false;
+    panStart = null;
+    canvas.style.cursor = "crosshair";
+  }
+  if (hoveredBbox !== -1) {
+    hoveredBbox = -1;
+    render();
+  }
+});
+
+canvas.addEventListener("wheel", (e) => {
+  if (!currentImage) return;
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const cx = e.clientX - rect.left;
+  const cy = e.clientY - rect.top;
+  const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+  setZoom(zoom * factor, cx, cy);
+  render();
+}, { passive: false });
+
+// Block the browser context menu so right-click stays available for future use.
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
 // ── Keyboard ───────────────────────────────────────────────────────────────
 document.addEventListener("keydown", (e) => {
   // Don't capture keys when typing in inputs or textareas
@@ -834,6 +960,15 @@ document.addEventListener("keydown", (e) => {
     const modes = ["show", "hover", "hide"];
     let nextIdx = (modes.indexOf(vm.value) + 1) % modes.length;
     vm.value = modes[nextIdx];
+    render();
+  } else if (e.key === "+" || e.key === "=") {
+    setZoom(zoom * 1.25);
+    render();
+  } else if (e.key === "-" || e.key === "_") {
+    setZoom(zoom / 1.25);
+    render();
+  } else if (e.key === "0") {
+    resetZoom();
     render();
   } else if (e.key === "Escape") {
     // Close modal if open
@@ -1172,6 +1307,7 @@ function deleteByClass() {
 window.addEventListener("resize", () => {
   if (currentImage) {
     resizeCanvas();
+    clampPan();
     render();
   }
 });
