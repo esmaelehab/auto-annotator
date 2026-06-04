@@ -7,6 +7,7 @@ Supports both YOLO and COCO annotation formats.
 import asyncio
 import json
 import uuid
+import shutil
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -53,6 +54,10 @@ class SaveAnnotationsRequest(BaseModel):
 
 class SetCategoriesRequest(BaseModel):
     categories: list[dict]
+
+class MoveFileRequest(BaseModel):
+    filename: str
+    target_dir: str
 
 
 # ── Routes ───────────────────────────────────────────────────────────────────
@@ -236,6 +241,50 @@ async def save_annotations(filename: str, req: SaveAnnotationsRequest):
 async def get_categories():
     """Return current categories."""
     return {"categories": state["categories"], "format": state["annotation_format"]}
+
+
+@app.post("/api/move-file")
+async def move_file(req: MoveFileRequest):
+    """Move image and its YOLO label to a target directory."""
+    if not state["image_dir"]:
+        raise HTTPException(400, "No directory loaded")
+        
+    img_path = state["image_dir"] / req.filename
+    if not img_path.exists():
+        raise HTTPException(404, "Image not found")
+        
+    target_base = Path(req.target_dir)
+    target_images = target_base / "images"
+    target_labels = target_base / "labels"
+    
+    try:
+        # Create target directories if they don't exist
+        target_images.mkdir(parents=True, exist_ok=True)
+        target_labels.mkdir(parents=True, exist_ok=True)
+        
+        # Move image
+        target_img_path = target_images / req.filename
+        shutil.move(str(img_path), str(target_img_path))
+        
+        # Move YOLO label if applicable
+        if state["annotation_format"] == "yolo":
+            d = state["image_dir"]
+            labels_dir = d.parent / "labels" if d.name == "images" else d / "labels"
+            label_file = labels_dir / (Path(req.filename).stem + ".txt")
+            
+            if label_file.exists():
+                target_label_path = target_labels / label_file.name
+                shutil.move(str(label_file), str(target_label_path))
+                
+        # Remove from state
+        if req.filename in state["image_list"]:
+            state["image_list"].remove(req.filename)
+        if req.filename in state["annotations"]:
+            del state["annotations"][req.filename]
+            
+        return {"status": "success", "moved": req.filename}
+    except Exception as e:
+        raise HTTPException(500, f"Move failed: {str(e)}")
 
 
 @app.post("/api/set-categories")
