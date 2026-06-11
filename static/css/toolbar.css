@@ -1,0 +1,42 @@
+/* Toolbar */
+.toolbar { display: flex; gap: 8px; padding: 8px 12px; background: #16213e; align-items: center; flex-wrap: wrap; }
+.toolbar input[type=text] { background: #0f3460; border: 1px solid #444; color: #eee; padding: 6px 10px; border-radius: 4px; }
+.toolbar select { background: #0f3460; border: 1px solid #444; color: #eee; padding: 6px 10px; border-radius: 4px; }
+#dirPath { width: 280px; }
+#promptInput { flex: 1; min-width: 200px; }
+.btn { padding: 6px 14px; border: none; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: 600; }
+.btn-primary { background: #e94560; color: #fff; }
+.btn-secondary { background: #0f3460; color: #eee; border: 1px solid #444; }
+.btn-yolo { background: #00b894; color: #fff; }
+.btn-vlm { background: #6c5ce7; color: #fff; }
+.btn:hover { opacity: 0.85; }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-danger { background: #d63031; color: #fff; }
+.btn-danger:hover { background: #e17055; }
+
+/* Group labels */
+.group-label { font-size: 11px; color: #666; text-transform: uppercase; letter-spacing: 0.5px; }
+
+/* Backend selector */
+.backend-group { display: flex; align-items: center; gap: 6px; }
+.backend-group label { font-size: 12px; color: #888; }
+.backend-indicator { font-size: 11px; padding: 2px 6px; border-radius: 3px; }
+.backend-indicator.yolo { background: #00b894; color: #fff; }
+.backend-indicator.vlm { background: #6c5ce7; color: #fff; }
+.backend-indicator.offline { background: #636e72; color: #fff; }
+
+/* Confidence slider */
+.conf-group { display: flex; align-items: center; gap: 6px; }
+.conf-group label { font-size: 12px; color: #888; }
+.conf-group input[type=range] { width: 80px; }
+.conf-value { font-size: 12px; color: #eee; min-width: 35px; }
+
+/* Format badge */
+.format-badge { font-size: 11px; padding: 2px 8px; border-radius: 3px; font-weight: 600; }
+.format-badge.auto { background: #74b9ff; color: #222; }
+.format-badge.yolo { background: #00b894; color: #fff; }
+.format-badge.coco { background: #fdcb6e; color: #222; }
+
+/* Progress */
+.progress-bar { height: 3px; background: #0f3460; }
+.progress-fill { height: 100%; background: #e94560; width: 0%; transition: width 0.3s; }

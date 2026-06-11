@@ -7,11 +7,12 @@ Web-based annotation tool for object detection. Supports **YOLO** and **COCO** a
 - **Dual format support**: Load, edit, and save annotations in both YOLO (`.txt`) and COCO (`.json`) formats
 - **Auto-detection**: Automatically detects annotation format when loading a directory
 - **Any class support**: Define custom classes for YOLO (persisted to `classes.txt`) or use categories from COCO JSON
-- **Auto-annotation**: Run YOLO or VLM inference to auto-annotate all images
-- **Manual annotation**: Click + drag to draw bounding boxes, select and delete existing ones
+- **Auto-annotation**: Run YOLO or VLM inference to auto-annotate all images (YOLO **and** COCO)
+- **Manual annotation**: Click + drag to draw bounding boxes, select, reclass, and delete existing ones
+- **Bulk + image ops**: Delete-by-class, delete image, and move image to another dataset — all format-aware
 - **Per-class colors**: Each class gets a distinct color for easy visual identification
 - **Smart navigation**: Skip to next/previous annotated image with ◄◄ / ►► buttons
-- **Non-destructive COCO editing**: Edits save to `_annotations.coco.modified.json`, preserving the original file
+- **Non-destructive COCO editing**: Edits (boxes, categories, inference, moves) save to `_annotations.coco.modified.json`, preserving the original file
 
 ## Prerequisites
 
@@ -150,7 +151,9 @@ dataset/
 
 The tool reads standard COCO JSON with `categories`, `images`, and `annotations` fields. Bounding boxes use COCO's `[x, y, width, height]` pixel format and are automatically converted for display.
 
-**Save behavior**: Edits are saved to `_annotations.coco.modified.json` (the original file is never modified). On next load, the modified file is loaded if it exists.
+**Save behavior**: Edits are saved next to the source JSON as `<source-name>.modified.json` — e.g. editing `train_detection.enriched.json` writes `train_detection.enriched.modified.json` (auto-detected `_annotations.coco.json` → `_annotations.coco.modified.json`). The original file is never modified. On next load the modified sibling is preferred, so each train/val/test split resumes its own edits automatically and the source stays identifiable. Drawing/deleting boxes, editing categories, running inference, and moving an image all write back to this file. Moving an image transfers its image entry and annotations into the target dataset's COCO file (created if absent).
+
+You can also load a COCO JSON from **any path** via the optional "COCO JSON path" field (the images still come from the loaded directory); the same `<source-name>.modified.json` rule applies next to that file.
 
 ### Manual Annotation
 
@@ -160,13 +163,15 @@ The tool reads standard COCO JSON with `categories`, `images`, and `annotations`
 - **Click the ✕** on a bbox label to delete it
 - Use **◄◄ / ►►** buttons to skip to next/previous annotated image
 
-### Auto-Annotation (YOLO format only)
+### Auto-Annotation
 
 1. Select **YOLO** or **VLM** backend
 2. Adjust confidence threshold if needed (YOLO)
 3. Click **Run YOLO** / **Run VLM** to auto-annotate all images
 
-> **Note**: Inference is only available when using YOLO annotation format.
+Inference works for both YOLO and COCO datasets — results persist in the active format (`.txt` for YOLO, `_annotations.coco.modified.json` for COCO).
+
+> **Note**: When running a YOLO/VLM model against a COCO dataset, align your categories first — the detector's class ids are written straight through as COCO `category_id`s (unknown ids are added as `class_<id>`).
 
 ### Keyboard Shortcuts
 
@@ -175,7 +180,11 @@ The tool reads standard COCO JSON with `categories`, `images`, and `annotations`
 | `A` / `Left Arrow` | Previous image |
 | `D` / `Right Arrow` | Next image |
 | `H` | Cycle view mode (Show → Hover → Hide) |
-| `Del` / `Backspace` | Delete selected bbox |
+| `Del` | Delete selected bbox |
+| `Shift+Del` / `Shift+D` | Delete current image + labels |
+| `M` | Move current image (+ annotations) to target dir |
+| `Wheel` / `+` / `-` / `0` | Zoom in / out / reset |
+| `Middle-drag` / `Shift+drag` | Pan |
 | `Esc` | Cancel drawing / close modal |
 
 ### View Modes
@@ -211,13 +220,32 @@ Backend URLs are configured in `inference.py`:
 
 ```
 auto-annotator/
-├── server.py          # FastAPI backend (format-aware load/save, COCO/YOLO I/O)
-├── inference.py       # YOLO & VLM inference clients (Triton gRPC)
+├── server.py              # Entrypoint shim (python server.py / uvicorn server:app)
+├── app/                   # Backend package
+│   ├── main.py            # FastAPI app wiring (mounts static, includes routers)
+│   ├── state.py           # AppState — shared in-memory state
+│   ├── models.py          # Pydantic request models
+│   ├── geometry.py        # Pure coordinate conversions (COCO/YOLO ↔ internal)
+│   ├── paths.py           # Dataset path helpers + format detection
+│   ├── inference.py       # YOLO & VLM inference clients (Triton gRPC)
+│   ├── formats/           # Format adapters behind a common interface
+│   │   ├── base.py        # FormatAdapter (load/save/delete/move/infer/categories)
+│   │   ├── yolo.py        # YOLO adapter + .txt / classes.txt I/O
+│   │   └── coco.py        # COCO adapter + JSON I/O
+│   └── routes/            # Thin API layer (directory, annotations, categories, inference)
 ├── static/
-│   └── index.html     # Frontend (single-page app, canvas-based viewer)
+│   ├── index.html         # Markup only
+│   ├── css/               # base, toolbar, layout, sidebar, modal
+│   └── js/                # Native ES modules (no build step) — see main.js
+├── tests/                 # pytest suite (conversions, I/O, API, COCO parity)
 ├── requirements.txt
+├── requirements-dev.txt   # adds pytest + httpx
 └── README.md
 ```
+
+The frontend uses **native ES modules** loaded via `<script type="module">` — no bundler or
+npm step. `app/formats/` is the seam that keeps YOLO and COCO logic separate behind one
+adapter interface, so route handlers never branch on the active format.
 
 ## API Endpoints
 
@@ -226,11 +254,25 @@ auto-annotator/
 | `GET` | `/` | Serve frontend |
 | `POST` | `/api/load-directory` | Load images + annotations from path |
 | `GET` | `/api/image/{filename}` | Serve an image file |
+| `DELETE` | `/api/image/{filename}` | Delete an image + its annotations (format-aware) |
 | `GET` | `/api/annotations/{filename}` | Get annotations for one image |
 | `PUT` | `/api/annotations/{filename}` | Save annotations for one image |
 | `GET` | `/api/annotation-counts` | Get bbox counts for all images |
+| `POST` | `/api/move-file` | Move an image + its annotations to a target dataset |
 | `GET` | `/api/categories` | Get current class categories |
-| `POST` | `/api/set-categories` | Set class categories (writes `classes.txt` for YOLO) |
+| `POST` | `/api/set-categories` | Set class categories (writes `classes.txt` for YOLO, modified JSON for COCO) |
 | `GET` | `/api/backends` | Check YOLO/VLM backend status |
 | `POST` | `/api/infer` | Start inference job |
 | `GET` | `/api/infer/status/{job_id}` | Poll inference progress |
+
+## Development
+
+```bash
+source venv/bin/activate
+pip install -r requirements-dev.txt
+pytest                      # runs the backend test suite
+```
+
+The tests cover the coordinate conversions, YOLO/COCO file I/O, every endpoint, and the
+COCO parity features (move, inference persistence, category persistence). They mock the
+Triton backends, so no GPU or inference server is required.
