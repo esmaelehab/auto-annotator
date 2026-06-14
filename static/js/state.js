@@ -33,6 +33,20 @@ export const S = {
 
   // Inference polling
   pollInterval: null,
+
+  // SAM 3 point mode
+  sam: {
+    on: false,             // point mode active
+    available: false,      // backend importable (torch+sam3)
+    ready: false,          // current image embedded
+    status: "off",         // off | loading | ready | unavailable | working
+    autoCommit: true,      // 1-click auto-commit (configurable)
+    multimask: false,      // configurable
+    pendingPoints: [],     // [{x, y, label}] normalized, for the current object
+    pendingBox: null,      // live preview box (multi-click mode)
+    lastCommittedIndex: -1, // index of the auto-committed box (for shift-refine)
+    seq: 0,                // request sequence (latest-wins)
+  },
 };
 
 export const MIN_ZOOM = 1;

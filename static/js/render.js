@@ -73,4 +73,33 @@ export function render() {
     ctx.fillStyle = "#fff";
     ctx.fillText(selClass.label, Math.min(x1, x2) + 2, Math.min(y1, y2) - 5);
   }
+
+  // SAM point-mode preview: pending box (dashed) + click points.
+  if (S.sam && S.sam.on) {
+    if (S.sam.pendingBox) {
+      const b = S.sam.pendingBox;
+      const bx = drawX + (b.x_center - b.width / 2) * dispW;
+      const by = drawY + (b.y_center - b.height / 2) * dispH;
+      ctx.save();
+      ctx.strokeStyle = "#00e5ff";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(bx, by, b.width * dispW, b.height * dispH);
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+    for (const p of S.sam.pendingPoints) {
+      const px = drawX + p.x * dispW;
+      const py = drawY + p.y * dispH;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(px, py, 5, 0, Math.PI * 2);
+      ctx.fillStyle = p.label === 1 ? "#37e26b" : "#ff5252";
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 2;
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
 }

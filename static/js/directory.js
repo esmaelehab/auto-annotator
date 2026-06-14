@@ -4,6 +4,8 @@ import { render } from "./render.js";
 import { resizeCanvas, updateZoomBadge } from "./transforms.js";
 import { updateClassSelector, showClassModal } from "./categories.js";
 import { updateFormatBadge, updateInferenceGating } from "./backends.js";
+import { hideClassPopup } from "./classpopup.js";
+import { clearPending, embedCurrent } from "./sam.js";
 import * as api from "./api.js";
 
 export async function loadDirectory() {
@@ -65,6 +67,9 @@ export async function loadImage(index) {
   }
   S.currentIndex = index;
   S.selectedBbox = -1;
+  hideClassPopup();
+  clearPending();
+  if (S.sam && S.sam.on) embedCurrent();  // background-embed the new image for SAM
   const filename = S.images[index];
   console.log("loadImage:", index, filename);
 

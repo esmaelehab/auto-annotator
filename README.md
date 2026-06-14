@@ -98,6 +98,15 @@ python server.py
 
 The server starts at **http://localhost:8889**.
 
+> **For SAM 3 point mode**, run the server from an environment that has `torch` +
+> `sam3` + the weights (e.g. the `sam3_env` conda env, which also needs
+> `pip install 'tritonclient[grpc]'`):
+> ```bash
+> /path/to/miniconda3/envs/sam3_env/bin/python server.py
+> ```
+> Everything else works the same; without these deps the app still runs and SAM
+> mode reports `unavailable`.
+
 ## Usage
 
 1. Open **http://localhost:8889** in your browser
@@ -173,6 +182,29 @@ Inference works for both YOLO and COCO datasets — results persist in the activ
 
 > **Note**: When running a YOLO/VLM model against a COCO dataset, align your categories first — the detector's class ids are written straight through as COCO `category_id`s (unknown ids are added as `class_<id>`).
 
+### SAM 3 point annotation (interactive)
+
+Click an object and SAM 3 segments it in the background, converts the mask to a
+bounding box, and adds it with your currently selected class — no "Run Inference"
+press needed.
+
+- Toggle **🪄 SAM** in the toolbar (or press `S`). The badge shows `loading → ready`.
+- **Left-click** an object → instant box (the image embedding is precomputed in the
+  background on open, so each click only runs the fast decoder).
+- **Shift-click / right-click** = remove a region (negative point) to refine.
+- **1-click** toggle (default on): each click commits a box immediately. Turn it off to
+  place several points on one object and commit with **Enter/Space** (**Esc** cancels).
+- **multimask** toggle: let SAM return multiple candidates and keep the highest-scoring.
+- In SAM mode, pan with **middle-drag or Alt+drag** (Shift-left is a negative point); switch
+  back to Draw mode to select/reclass existing boxes.
+
+**Requirements:** SAM mode needs `torch` + the `sam3` package + the weights (HF cache
+`facebook/sam3`) available to the **server process** — i.e. run the server from an
+environment that has them (here: the `sam3_env` conda env). See `requirements-sam.txt`
+for guidance. Without them the app still runs and the SAM badge reads `unavailable`.
+SAM mode and batch (Triton) inference are assumed not to run at the same time (shared
+GPU/VRAM).
+
 ### Keyboard Shortcuts
 
 | Key | Action |
@@ -183,6 +215,8 @@ Inference works for both YOLO and COCO datasets — results persist in the activ
 | `Del` | Delete selected bbox |
 | `Shift+Del` / `Shift+D` | Delete current image + labels |
 | `M` | Move current image (+ annotations) to target dir |
+| `S` | Toggle SAM 3 point mode |
+| `Enter` / `Space` | Commit pending SAM object (multi-click mode) |
 | `Wheel` / `+` / `-` / `0` | Zoom in / out / reset |
 | `Middle-drag` / `Shift+drag` | Pan |
 | `Esc` | Cancel drawing / close modal |
@@ -228,6 +262,7 @@ auto-annotator/
 │   ├── geometry.py        # Pure coordinate conversions (COCO/YOLO ↔ internal)
 │   ├── paths.py           # Dataset path helpers + format detection
 │   ├── inference.py       # YOLO & VLM inference clients (Triton gRPC)
+│   ├── sam.py             # SAM 3 point-prompt backend (lazy, in-process)
 │   ├── formats/           # Format adapters behind a common interface
 │   │   ├── base.py        # FormatAdapter (load/save/delete/move/infer/categories)
 │   │   ├── yolo.py        # YOLO adapter + .txt / classes.txt I/O
@@ -264,6 +299,9 @@ adapter interface, so route handlers never branch on the active format.
 | `GET` | `/api/backends` | Check YOLO/VLM backend status |
 | `POST` | `/api/infer` | Start inference job |
 | `GET` | `/api/infer/status/{job_id}` | Poll inference progress |
+| `GET` | `/api/sam/status` | SAM availability / embed status |
+| `POST` | `/api/sam/embed` | Precompute the image embedding (background) |
+| `POST` | `/api/sam/point` | Point prompt → mask → bbox (uses cached embedding) |
 
 ## Development
 

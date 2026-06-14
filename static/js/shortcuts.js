@@ -5,12 +5,16 @@ import { deleteBbox, updateBboxList } from "./annotations.js";
 import { setZoom, resetZoom, resizeCanvas, clampPan } from "./transforms.js";
 import { render } from "./render.js";
 import { hideClassModal } from "./categories.js";
+import { hideClassPopup } from "./classpopup.js";
+import { toggleSamMode, commitPending, clearPending } from "./sam.js";
 
 export function initShortcuts() {
   window.addEventListener("keydown", (e) => {
     // Ignore shortcuts while typing in a field.
     const tag = e.target.tagName.toLowerCase();
     if (tag === "input" || tag === "textarea" || tag === "select") return;
+
+    hideClassPopup();  // keyboard interaction dismisses the class picker
 
     if (e.key === "ArrowLeft" || e.key.toLowerCase() === "a") {
       navigate(-1);
@@ -28,6 +32,11 @@ export function initShortcuts() {
       }
     } else if (e.key.toLowerCase() === "m") {
       moveCurrentImage();
+    } else if (e.key.toLowerCase() === "s") {
+      toggleSamMode();
+    } else if ((e.key === "Enter" || e.key === " ") && S.sam && S.sam.on && !S.sam.autoCommit) {
+      e.preventDefault();
+      commitPending();  // commit the pending SAM object (multi-click mode)
     } else if (e.key.toLowerCase() === "h") {
       const vm = document.getElementById("viewMode");
       const modes = ["show", "hover", "hide"];
@@ -52,12 +61,14 @@ export function initShortcuts() {
       S.drawStart = null;
       S.drawCurrent = null;
       S.selectedBbox = -1;
+      clearPending();  // also cancel any pending SAM object
       render();
       updateBboxList();
     }
   });
 
   window.addEventListener("resize", () => {
+    hideClassPopup();
     if (S.currentImage) {
       resizeCanvas();
       clampPan();

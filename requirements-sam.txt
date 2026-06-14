@@ -1,0 +1,20 @@
+# Optional extras for SAM 3 point-prompt mode.
+#
+# The core app does NOT need these: SAM is lazy-imported, so without them the
+# app runs normally and the SAM badge just reads "unavailable". Install these
+# INTO the same environment the server runs from (on top of the base reqs).
+
+-r requirements.txt
+
+# 1) PyTorch — install the build matching your CUDA; do not rely on a bare
+#    `torch` line (it may pull a CPU-only wheel). See https://pytorch.org
+#    e.g. CUDA 12.8:
+#      pip install torch --index-url https://download.pytorch.org/whl/cu128
+#
+# 2) SAM 3 (Meta) — official package; checkpoints download from the HF Hub
+#    (facebook/sam3) on first use. See https://github.com/facebookresearch/sam3
+#      pip install "git+https://github.com/facebookresearch/sam3.git"
+#
+# On this machine torch + sam3 already live in the `sam3_env` conda env, so the
+# only thing it needed was the base requirements (e.g. `tritonclient[grpc]`).
+# Run the server with that interpreter — see the README "SAM 3 point mode" note.

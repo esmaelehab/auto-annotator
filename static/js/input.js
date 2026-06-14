@@ -3,19 +3,48 @@ import { canvasToImage, isInImage, clampPan, setZoom, pointInBbox } from "./tran
 import { render } from "./render.js";
 import { updateBboxList, saveAnnotations } from "./annotations.js";
 import { getSelectedClass } from "./categories.js";
+import { showClassPopup, hideClassPopup } from "./classpopup.js";
+import { handleSamClick, clearPending } from "./sam.js";
 
 export function initCanvasInput() {
   canvas.addEventListener("mousedown", (e) => {
     if (!S.currentImage) return;
+    hideClassPopup();  // any new interaction dismisses the class picker
 
-    // Middle mouse, or Shift/Alt + left, pans the view.
-    if (e.button === 1 || (e.button === 0 && (e.shiftKey || e.altKey))) {
+    // Pan: middle mouse, or Alt+left. In Draw mode Shift+left also pans; in SAM
+    // mode Shift+left is a negative point, so pan there is middle/Alt only.
+    const samOn = !!(S.sam && S.sam.on);
+    const panChord = e.button === 1
+      || (e.button === 0 && e.altKey)
+      || (!samOn && e.button === 0 && e.shiftKey);
+    if (panChord) {
       e.preventDefault();
       S.isPanning = true;
       S.panStart = { x: e.clientX, y: e.clientY, startPanX: S.panX, startPanY: S.panY };
       canvas.style.cursor = "grabbing";
       return;
     }
+
+    // SAM point mode is gesture-aware:
+    //  - Shift+left / right-click = negative point (immediate region refine)
+    //  - plain left = a deferred gesture decided on mouseup: a *click* is a SAM
+    //    point (or selects a box under the cursor); a *drag* draws a manual box
+    //    just like Draw mode.
+    if (samOn && (e.button === 0 || e.button === 2)) {
+      e.preventDefault();
+      const spt = canvasToImage(e);
+      if (!isInImage(spt)) return;
+      if (e.shiftKey || e.button === 2) {
+        handleSamClick(spt, true);  // negative refine
+        return;
+      }
+      S.isDrawing = true;
+      S.hoveredBbox = -1;
+      S.drawStart = spt;
+      S.drawCurrent = spt;
+      return;
+    }
+
     if (e.button !== 0) return;
 
     const pt = canvasToImage(e);
@@ -29,7 +58,12 @@ export function initCanvasInput() {
     if (viewMode === "show" || viewMode === "hover") {
       for (let i = bboxes.length - 1; i >= 0; i--) {
         if (pointInBbox(pt, bboxes[i])) {
-          S.selectedBbox = (S.selectedBbox === i) ? -1 : i;
+          if (S.selectedBbox === i) {
+            S.selectedBbox = -1;  // clicking the selected box again deselects
+          } else {
+            S.selectedBbox = i;
+            showClassPopup(i, e.clientX, e.clientY);  // inline class picker
+          }
           render();
           updateBboxList();
           return;
@@ -115,10 +149,30 @@ export function initCanvasInput() {
     const w = x2 - x1;
     const h = y2 - y1;
 
-    // Ignore tiny accidental clicks.
+    // Below the drag threshold this was a click, not a box.
     if (w < 0.005 || h < 0.005) {
+      const start = S.drawStart;
       S.drawStart = null;
       S.drawCurrent = null;
+      if (S.sam && S.sam.on) {
+        // SAM-mode click: select a box under it (to reclass/delete), else a
+        // SAM positive point.
+        const bboxes = S.annotations[S.images[S.currentIndex]] || [];
+        let hit = -1;
+        for (let i = bboxes.length - 1; i >= 0; i--) {
+          if (pointInBbox(start, bboxes[i])) { hit = i; break; }
+        }
+        if (hit >= 0) {
+          clearPending();
+          S.selectedBbox = (S.selectedBbox === hit) ? -1 : hit;
+          if (S.selectedBbox === hit) showClassPopup(hit, e.clientX, e.clientY);
+          render();
+          updateBboxList();
+        } else {
+          handleSamClick(start, false);  // empty click -> SAM point
+        }
+        return;
+      }
       render();
       return;
     }
@@ -158,6 +212,7 @@ export function initCanvasInput() {
 
   canvas.addEventListener("wheel", (e) => {
     if (!S.currentImage) return;
+    hideClassPopup();  // positions change on zoom
     e.preventDefault();
     const rect = canvas.getBoundingClientRect();
     const cx = e.clientX - rect.left;

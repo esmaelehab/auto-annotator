@@ -32,3 +32,15 @@ class SetCategoriesRequest(BaseModel):
 class MoveFileRequest(BaseModel):
     filename: str
     target_dir: str
+
+
+class SamEmbedRequest(BaseModel):
+    filename: str
+
+
+class SamPointRequest(BaseModel):
+    filename: str
+    points: list[list[float]]      # normalized [[x, y], ...] in 0-1
+    labels: list[int]              # 1 = positive (foreground), 0 = negative
+    multimask: Optional[bool] = None
+    seq: Optional[int] = None      # client sequence for latest-wins

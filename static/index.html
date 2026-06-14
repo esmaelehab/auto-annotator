@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/static/css/layout.css">
 <link rel="stylesheet" href="/static/css/sidebar.css">
 <link rel="stylesheet" href="/static/css/modal.css">
+<link rel="stylesheet" href="/static/css/popup.css">
 </head>
 <body>
 
@@ -52,6 +53,13 @@
 
   <input type="text" id="promptInput" placeholder="VLM prompt (for VLM backend only)">
   <button class="btn btn-yolo" id="inferBtn" onclick="startInference()" disabled>Run Inference</button>
+
+  <div class="backend-group" id="samGroup" title="SAM 3 point mode: click an object to auto-box it">
+    <button class="btn btn-secondary" id="samToggleBtn" onclick="toggleSamMode()" title="Toggle SAM point mode (S). Left-click = object, Shift/right-click = remove region.">🪄 SAM</button>
+    <span class="backend-indicator offline" id="samStatus">off</span>
+    <label style="font-size:11px;color:#888;cursor:pointer;" title="One click instantly creates a box; Shift-click to refine"><input type="checkbox" id="samAuto" checked onchange="setSamAuto(this.checked)"> 1-click</label>
+    <label style="font-size:11px;color:#888;cursor:pointer;" title="Let SAM return multiple candidate masks and pick the best"><input type="checkbox" id="samMulti" onchange="setSamMulti(this.checked)"> multimask</label>
+  </div>
 </div>
 <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
 

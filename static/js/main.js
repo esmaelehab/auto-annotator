@@ -8,6 +8,7 @@ import * as inference from "./inference.js";
 import * as classfilter from "./classfilter.js";
 import * as annotations from "./annotations.js";
 import * as images from "./images.js";
+import * as sam from "./sam.js";
 import { initCanvasInput } from "./input.js";
 import { initShortcuts } from "./shortcuts.js";
 
@@ -35,6 +36,9 @@ Object.assign(window, {
   reclassBbox: annotations.reclassBbox,
   deleteCurrentImage: images.deleteCurrentImage,
   moveCurrentImage: images.moveCurrentImage,
+  toggleSamMode: sam.toggleSamMode,
+  setSamAuto: sam.setSamAuto,
+  setSamMulti: sam.setSamMulti,
 });
 
 function boot() {
@@ -63,6 +67,7 @@ function boot() {
 
   backends.checkBackends();
   backends.updateBackendUI();
+  sam.initSam();
 }
 
 boot();

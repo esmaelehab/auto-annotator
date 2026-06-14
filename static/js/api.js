@@ -63,3 +63,24 @@ export function postInfer(body) {
 export function fetchInferStatus(jobId) {
   return fetch(`/api/infer/status/${jobId}`);
 }
+
+export function samStatus(filename) {
+  const q = filename ? `?filename=${encodeURIComponent(filename)}` : "";
+  return fetch(`/api/sam/status${q}`);
+}
+
+export function samEmbed(filename) {
+  return fetch("/api/sam/embed", {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ filename }),
+  });
+}
+
+export function samPoint(body) {
+  return fetch("/api/sam/point", {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
+}
