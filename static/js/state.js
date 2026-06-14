@@ -17,6 +17,12 @@ export const S = {
   drawStart: null,        // {x, y} in image-normalized coords (0-1)
   drawCurrent: null,
 
+  // Resizing an existing bbox by dragging an edge/corner handle
+  isResizing: false,
+  resizeHandle: null,     // 'nw','n','ne','e','se','s','sw','w'
+  resizeIndex: -1,        // index of the bbox being resized
+  resizeAnchor: null,     // {x1,y1,x2,y2} edges at drag start (opposite side stays fixed)
+
   // Canvas scaling
   scale: 1,
   offsetX: 0,
