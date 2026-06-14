@@ -46,6 +46,24 @@ export function render() {
       ctx.globalAlpha = opacity * 0.08;
       ctx.fillRect(x1, y1, w, h);
 
+      // Resize handles on the selected box (8 squares: corners + edge midpoints).
+      if (isSelected) {
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = "#fff";
+        ctx.strokeStyle = "#e94560";
+        ctx.lineWidth = 1.5;
+        const hs = 4;
+        const xs = [x1, x1 + w / 2, x1 + w];
+        const ys = [y1, y1 + h / 2, y1 + h];
+        for (const hx of xs) {
+          for (const hy of ys) {
+            if (hx === x1 + w / 2 && hy === y1 + h / 2) continue; // skip center
+            ctx.fillRect(hx - hs, hy - hs, hs * 2, hs * 2);
+            ctx.strokeRect(hx - hs, hy - hs, hs * 2, hs * 2);
+          }
+        }
+      }
+
       ctx.restore();
     });
   }
