@@ -8,18 +8,25 @@
 
 -r requirements.txt
 
-# 1) ONNX Runtime with GPU (CUDA) execution provider. v1.26+ also ships the
-#    TensorRT EP. Needs CUDA 12.x + cuDNN 9.x reachable at load time — the
-#    nvidia-* wheels below provide them, and app/sam_onnx.py preloads them via
-#    ctypes so no manual LD_LIBRARY_PATH is required.
-onnxruntime-gpu>=1.20
+# 1) ONNX Runtime with GPU (CUDA) execution provider. v1.26.x is a CUDA-12
+#    build (verified on RTX 4080) and also ships the TensorRT EP.
+#
+#    IMPORTANT — the CUDA major of onnxruntime-gpu MUST match the nvidia-*-cuXX
+#    wheels below. Leaving this unpinned lets pip float to the newest ORT (now a
+#    CUDA-13 build) while the cu12 libs stay, so its CUDA provider can't find
+#    cublasLt64_13.dll and falls back to CPU. Keep both on the same CUDA major.
+onnxruntime-gpu==1.26.0
 
 # 2) CUDA 12 / cuDNN 9 runtime libs (skip if torch's cu12 build already pulled
-#    them in — e.g. the existing sam3_env). The CUDA EP needs cudnn 9 + cublas 12.
+#    them in — e.g. the existing sam3_env). The CUDA EP needs cudart 12 +
+#    cublas 12 + cudnn 9; app/sam_onnx.py adds their dir to the loader path
+#    (dlopen on Linux, os.add_dll_directory on Windows).
+nvidia-cuda-runtime-cu12>=12.0
 nvidia-cudnn-cu12>=9.0
 nvidia-cublas-cu12>=12.0
 
 # 3) Pillow + numpy come from requirements.txt.
+# Windows also needs the latest Visual C++ Redistributable (vc_redist.x64).
 
 # ── Models (not pip) ─────────────────────────────────────────────────────────
 #   python scripts/download_sam3_models.py          # fp16 tracker pair -> models/sam3/
