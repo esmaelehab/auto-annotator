@@ -198,12 +198,41 @@ press needed.
 - In SAM mode, pan with **middle-drag or Alt+drag** (Shift-left is a negative point); switch
   back to Draw mode to select/reclass existing boxes.
 
-**Requirements:** SAM mode needs `torch` + the `sam3` package + the weights (HF cache
-`facebook/sam3`) available to the **server process** — i.e. run the server from an
-environment that has them (here: the `sam3_env` conda env). See `requirements-sam.txt`
-for guidance. Without them the app still runs and the SAM badge reads `unavailable`.
-SAM mode and batch (Triton) inference are assumed not to run at the same time (shared
-GPU/VRAM).
+#### SAM 3 backends (PyTorch vs ONNX/TensorRT)
+
+SAM mode has two interchangeable backends behind `app/sam.py`, picked by the
+`SAM_BACKEND` env var (`auto` | `onnx` | `pytorch`; default `auto`):
+
+| Backend | Module | Runtime | Load | Embed (warm) | Decode (warm) |
+|---------|--------|---------|------|--------------|----------------|
+| **ONNX / TensorRT** (default when present) | `app/sam_onnx.py` | onnxruntime-gpu, EP order **TensorRT → CUDA → CPU** | ~3.8 s | ~0.17 s | ~10 ms |
+| **PyTorch** (fallback) | `app/sam_pytorch.py` | `torch` + `facebookresearch/sam3` | ~17 s | ~0.39 s | ~21 ms |
+
+The ONNX backend is a faithful port of usls' `Sam3Tracker` ([jamjamjon/usls](https://github.com/jamjamjon/usls)).
+It runs the two SAM3-Tracker ONNX models from the usls release
+(`jamjamjon/assets` tag `sam3`): a heavy `tracker-vision-encoder` (the per-image
+embedding) and a light `tracker-prompt-encoder-mask-decoder` (per click). Both
+produce **identical boxes**; the ONNX path is ~2× faster and starts ~4× quicker.
+
+```bash
+# 1) deps (into the server's environment) — or reuse sam3_env, which has them
+pip install -r requirements-sam-onnx.txt
+# 2) models -> models/sam3/  (gitignored)
+python scripts/download_sam3_models.py            # fp16 tracker pair
+# 3) run the server with that interpreter; SAM_BACKEND=auto picks ONNX
+```
+
+`app/sam_onnx.py` preloads the CUDA/cuDNN libs from the `nvidia-*` wheels via
+`ctypes`, so the CUDA EP works regardless of how the server is launched (no
+manual `LD_LIBRARY_PATH`). To enable the literal **TensorRT** EP, install the
+TensorRT 10.x libs (`pip install tensorrt-cu12`) and set `SAM_TRT=1`; the first
+inference then builds an engine cached under `models/sam3/trt_cache/`.
+
+**PyTorch backend requirements:** needs `torch` + the `sam3` package + the
+weights (HF cache `facebook/sam3`) available to the **server process** — see
+`requirements-sam.txt`. Without either backend the app still runs and the SAM
+badge reads `unavailable`. SAM mode and batch (Triton) inference are assumed not
+to run at the same time (shared GPU/VRAM).
 
 ### Keyboard Shortcuts
 

@@ -1,0 +1,32 @@
+# SAM 3 ONNX / TensorRT backend (app/sam_onnx.py) — a faithful port of usls'
+# Sam3Tracker that runs the SAM3 ONNX models through onnxruntime-gpu.
+#
+# This is an ALTERNATIVE to requirements-sam.txt (the PyTorch sam3 backend).
+# It's lighter (no torch/sam3 build) and faster. The base app does NOT need it;
+# without it, app/sam.py falls back to the PyTorch backend (or reports
+# unavailable). Install INTO the environment the server runs from.
+
+-r requirements.txt
+
+# 1) ONNX Runtime with GPU (CUDA) execution provider. v1.26+ also ships the
+#    TensorRT EP. Needs CUDA 12.x + cuDNN 9.x reachable at load time — the
+#    nvidia-* wheels below provide them, and app/sam_onnx.py preloads them via
+#    ctypes so no manual LD_LIBRARY_PATH is required.
+onnxruntime-gpu>=1.20
+
+# 2) CUDA 12 / cuDNN 9 runtime libs (skip if torch's cu12 build already pulled
+#    them in — e.g. the existing sam3_env). The CUDA EP needs cudnn 9 + cublas 12.
+nvidia-cudnn-cu12>=9.0
+nvidia-cublas-cu12>=12.0
+
+# 3) Pillow + numpy come from requirements.txt.
+
+# ── Models (not pip) ─────────────────────────────────────────────────────────
+#   python scripts/download_sam3_models.py          # fp16 tracker pair -> models/sam3/
+#
+# ── Optional: TensorRT execution provider ────────────────────────────────────
+#   The code path is ready (set SAM_TRT=1). It additionally needs the TensorRT
+#   10.x libraries matching onnxruntime-gpu, e.g.:
+#       pip install tensorrt-cu12
+#   First inference then pays a one-time engine build (cached in
+#   models/sam3/trt_cache/). Without it, the backend uses the CUDA EP.

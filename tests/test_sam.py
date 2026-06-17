@@ -19,6 +19,28 @@ def test_mask_to_norm_box_empty():
     assert sam._mask_to_norm_box(np.zeros((10, 10), bool), 10, 10) is None
 
 
+def test_onnx_mask_to_norm_box_infers_dims():
+    # The ONNX backend derives w/h from the mask shape, but stays call-compatible
+    # with the PyTorch (mask, w, h) signature so the dispatcher can re-export it.
+    from app import sam_onnx
+
+    m = np.zeros((80, 120), dtype=bool)
+    m[20:61, 10:41] = True
+    inferred = sam_onnx._mask_to_norm_box(m)
+    explicit = sam_onnx._mask_to_norm_box(m, 120, 80)
+    assert inferred == explicit
+    assert inferred["width"] == round(31 / 120, 6)
+    assert inferred["height"] == round(41 / 80, 6)
+
+
+def test_sam_backend_selected():
+    # In the base test env (no onnxruntime/torch) auto-selection falls back to
+    # the PyTorch backend; the dispatcher always exposes the full interface.
+    assert sam.backend_name in ("sam_onnx", "sam_pytorch")
+    for attr in ("importable", "status", "embed", "predict", "clear_cache"):
+        assert hasattr(sam, attr)
+
+
 def test_sam_status_shape(client):
     body = client.get("/api/sam/status").json()
     for k in ("available", "model_loaded", "embedded", "multimask_default"):

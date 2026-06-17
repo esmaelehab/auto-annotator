@@ -14,6 +14,11 @@ model_repository/
 *.engine
 *.plan
 
+# SAM3 ONNX models + TensorRT engine cache (fetch via scripts/download_sam3_models.py)
+models/sam3/trt_cache/
+models/sam3/*.jpg
+models/sam3/*.json
+
 # Sample/test data (large annotation files)
 _annotations.coco.json
 _annotations.coco.modified.json
