@@ -222,9 +222,13 @@ python scripts/download_sam3_models.py            # fp16 tracker pair
 # 3) run the server with that interpreter; SAM_BACKEND=auto picks ONNX
 ```
 
-`app/sam_onnx.py` preloads the CUDA/cuDNN libs from the `nvidia-*` wheels via
-`ctypes`, so the CUDA EP works regardless of how the server is launched (no
-manual `LD_LIBRARY_PATH`). To enable the literal **TensorRT** EP, install the
+`app/sam_onnx.py` makes the CUDA/cuDNN libs from the `nvidia-*` (and torch)
+wheels reachable automatically — `dlopen`/`RTLD_GLOBAL` on Linux,
+`os.add_dll_directory` on **Windows** — so the CUDA EP works regardless of how
+the server is launched, with no manual `LD_LIBRARY_PATH`/`PATH` edits. (On
+Windows, `pip install -r requirements-sam-onnx.txt` then just works; or install
+the CUDA 12.x Toolkit + cuDNN 9.x and put their `bin` on `PATH`.) To enable the
+literal **TensorRT** EP, install the
 TensorRT 10.x libs (`pip install tensorrt-cu12`) and set `SAM_TRT=1`; the first
 inference then builds an engine cached under `models/sam3/trt_cache/`.
 
