@@ -18,12 +18,15 @@
 onnxruntime-gpu==1.26.0
 
 # 2) CUDA 12 / cuDNN 9 runtime libs (skip if torch's cu12 build already pulled
-#    them in — e.g. the existing sam3_env). The CUDA EP needs cudart 12 +
-#    cublas 12 + cudnn 9; app/sam_onnx.py adds their dir to the loader path
-#    (dlopen on Linux, os.add_dll_directory on Windows).
+#    them in — e.g. the existing sam3_env). onnxruntime's CUDA EP loads cudart,
+#    cublas/cublasLt, cudnn, cufft AND curand — all five are required, a missing
+#    one makes the provider fail to load. app/sam_onnx.py adds their dirs to the
+#    loader path (dlopen on Linux; PATH + os.add_dll_directory on Windows).
 nvidia-cuda-runtime-cu12>=12.0
 nvidia-cudnn-cu12>=9.0
 nvidia-cublas-cu12>=12.0
+nvidia-cufft-cu12>=11.0
+nvidia-curand-cu12>=10.0
 
 # 3) Pillow + numpy come from requirements.txt.
 # Windows also needs the latest Visual C++ Redistributable (vc_redist.x64).
