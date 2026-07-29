@@ -182,9 +182,14 @@ class CocoAdapter(FormatAdapter):
         for nm in self.state.image_list:
             info = by_name.get(nm)
             if info is None:
-                w, h = self._image_dims(nm)
+                # Defer dimension probing. Calling _image_dims here is O(images)
+                # per call AND opens the file from disk — catastrophic when the
+                # image set barely overlaps the COCO json (e.g. a val-predictions
+                # file loaded against a 110k-image train dir: ~100k file opens).
+                # width/height stay 0 until the image is first edited, where
+                # _dims_for_id resolves and caches the real size on demand.
                 info = {"id": next_id, "file_name": self._file_name_for(nm),
-                        "width": w, "height": h}
+                        "width": 0, "height": 0}
                 next_id += 1
             images.append(info)
             name_to_id[nm] = info["id"]
@@ -202,6 +207,12 @@ class CocoAdapter(FormatAdapter):
     def _dims_for_id(self, img_id) -> tuple[int, int]:
         for i in self.state.coco_data["images"]:
             if i["id"] == img_id:
+                # Resolve+cache real dimensions lazily (they're left 0 at load to
+                # avoid opening every file — see _mirror_doc_to_image_list).
+                if not i.get("width") or not i.get("height"):
+                    w, h = get_image_dimensions(
+                        self.state.image_dir / _basename(i["file_name"]))
+                    i["width"], i["height"] = w, h
                 return i["width"], i["height"]
         return (1920, 1080)
 
