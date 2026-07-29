@@ -1,5 +1,6 @@
 import { S, canvas } from "./state.js";
-import { canvasToImage, isInImage, clampPan, setZoom, pointInBbox } from "./transforms.js";
+import { canvasToImage, isInImage, clampPan, setZoom, pointInBbox,
+         hitHandle, resizeBbox, HANDLE_CURSOR } from "./transforms.js";
 import { render } from "./render.js";
 import { updateBboxList, saveAnnotations, deleteBbox } from "./annotations.js";
 import { getSelectedClass } from "./categories.js";
@@ -62,6 +63,23 @@ export function initCanvasInput() {
     const filename = S.images[S.currentIndex];
     const bboxes = S.annotations[filename] || [];
 
+    // Grabbing a handle of the already-selected bbox starts a resize (checked
+    // before selection/drawing so an edge click resizes instead of deselecting).
+    if (viewMode !== "hide" && S.selectedBbox >= 0 && bboxes[S.selectedBbox]) {
+      const handle = hitHandle(pt, bboxes[S.selectedBbox]);
+      if (handle) {
+        const b = bboxes[S.selectedBbox];
+        S.isResizing = true;
+        S.resizeHandle = handle;
+        S.resizeIndex = S.selectedBbox;
+        S.resizeAnchor = {
+          x1: b.x_center - b.width / 2, y1: b.y_center - b.height / 2,
+          x2: b.x_center + b.width / 2, y2: b.y_center + b.height / 2,
+        };
+        return;
+      }
+    }
+
     // Selecting an existing bbox is only allowed in "show"/"hover" modes.
     if (viewMode === "show" || viewMode === "hover") {
       for (let i = bboxes.length - 1; i >= 0; i--) {
@@ -93,6 +111,17 @@ export function initCanvasInput() {
       S.panX = S.panStart.startPanX + (e.clientX - S.panStart.x);
       S.panY = S.panStart.startPanY + (e.clientY - S.panStart.y);
       clampPan();
+      render();
+      return;
+    }
+
+    if (S.isResizing) {
+      const cur = canvasToImage(e);
+      const px = Math.max(0, Math.min(1, cur.x));
+      const py = Math.max(0, Math.min(1, cur.y));
+      const filename = S.images[S.currentIndex];
+      const b = (S.annotations[filename] || [])[S.resizeIndex];
+      if (b) resizeBbox(b, S.resizeAnchor, S.resizeHandle, px, py);
       render();
       return;
     }
@@ -132,6 +161,14 @@ export function initCanvasInput() {
       S.hoveredBbox = newHover;
       render();
     }
+
+    // Show a resize cursor when hovering a handle of the selected bbox.
+    let cursor = "crosshair";
+    if (S.selectedBbox >= 0 && bboxes[S.selectedBbox]) {
+      const handle = hitHandle(pt, bboxes[S.selectedBbox]);
+      if (handle) cursor = HANDLE_CURSOR[handle];
+    }
+    canvas.style.cursor = cursor;
   });
 
   canvas.addEventListener("mouseup", (e) => {
@@ -139,6 +176,16 @@ export function initCanvasInput() {
       S.isPanning = false;
       S.panStart = null;
       canvas.style.cursor = "crosshair";
+      return;
+    }
+    if (S.isResizing) {
+      S.isResizing = false;
+      S.resizeHandle = null;
+      S.resizeIndex = -1;
+      S.resizeAnchor = null;
+      saveAnnotations();
+      updateBboxList();
+      render();
       return;
     }
     if (!S.isDrawing || !S.drawStart) return;
@@ -211,6 +258,15 @@ export function initCanvasInput() {
       S.isPanning = false;
       S.panStart = null;
       canvas.style.cursor = "crosshair";
+    }
+    // Commit an in-progress resize if the pointer leaves the canvas.
+    if (S.isResizing) {
+      S.isResizing = false;
+      S.resizeHandle = null;
+      S.resizeIndex = -1;
+      S.resizeAnchor = null;
+      saveAnnotations();
+      updateBboxList();
     }
     if (S.hoveredBbox !== -1) {
       S.hoveredBbox = -1;

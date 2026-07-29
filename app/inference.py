@@ -31,9 +31,9 @@ VLM_SAMPLING_PARAMETERS = {"temperature": "0.0", "max_tokens": "1024"}
 
 # ── YOLO Backend Config ─────────────────────────────────────────────────────
 
-YOLO_TRITON_URL = "localhost:8011"
-YOLO_MODEL_NAME = "yolo_person"
-YOLO_INPUT_SIZE = 1280
+YOLO_TRITON_URL = "localhost:8001"
+YOLO_MODEL_NAME = "detection_model"
+YOLO_INPUT_SIZE = 640
 YOLO_CONF_THRESHOLD = 0.25
 
 
