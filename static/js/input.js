@@ -1,7 +1,7 @@
 import { S, canvas } from "./state.js";
 import { canvasToImage, isInImage, clampPan, setZoom, pointInBbox } from "./transforms.js";
 import { render } from "./render.js";
-import { updateBboxList, saveAnnotations } from "./annotations.js";
+import { updateBboxList, saveAnnotations, deleteBbox } from "./annotations.js";
 import { getSelectedClass } from "./categories.js";
 import { showClassPopup, hideClassPopup } from "./classpopup.js";
 import { handleSamClick, clearPending } from "./sam.js";
@@ -34,7 +34,15 @@ export function initCanvasInput() {
       e.preventDefault();
       const spt = canvasToImage(e);
       if (!isInImage(spt)) return;
-      if (e.shiftKey || e.button === 2) {
+      if (e.button === 2) {
+        // right-click: if it's over a box, let contextmenu delete it; otherwise
+        // it's a SAM negative point.
+        const bb = S.annotations[S.images[S.currentIndex]] || [];
+        const overBox = bb.some((b) => pointInBbox(spt, b));
+        if (!overBox) handleSamClick(spt, true);
+        return;
+      }
+      if (e.shiftKey) {
         handleSamClick(spt, true);  // negative refine
         return;
       }
@@ -222,6 +230,21 @@ export function initCanvasInput() {
     render();
   }, { passive: false });
 
-  // Block the browser context menu so right-click stays available for future use.
-  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  // Right-click deletes the top-most annotation under the cursor (works in all
+  // modes). In SAM mode, right-click on EMPTY space is a negative point (handled
+  // in mousedown); right-click on a box falls through to here and deletes it.
+  canvas.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    if (!S.currentImage) return;
+    if (document.getElementById("viewMode").value === "hide") return;  // boxes hidden
+    const pt = canvasToImage(e);
+    if (!isInImage(pt)) return;
+    const bboxes = S.annotations[S.images[S.currentIndex]] || [];
+    for (let i = bboxes.length - 1; i >= 0; i--) {
+      if (pointInBbox(pt, bboxes[i])) {
+        deleteBbox(i);
+        return;
+      }
+    }
+  });
 }
