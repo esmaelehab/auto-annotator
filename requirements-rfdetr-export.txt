@@ -1,0 +1,28 @@
+# RF-DETR ONNX EXPORT — offline tooling only, NOT a serving dependency.
+#
+# This file installs the `rfdetr` package, which pulls in PyTorch (multiple GB).
+# The auto-annotator server must never depend on it: the local RF-DETR backend
+# (app/rfdetr_onnx.py) talks to onnxruntime directly and reads the input
+# resolution and class count out of the .onnx graph itself. tests/test_rfdetr_no_torch.py
+# enforces that.
+#
+# Install this ONLY when you need to turn a .pth checkpoint into a .onnx:
+#
+#     pip install -r requirements-rfdetr-export.txt
+#     python scripts/export_rfdetr_onnx.py -m rfdetr-medium -w rf-detr-medium.pth -s 560
+#
+# Export needs a CUDA GPU — RFDETR.export() moves the model to cuda internally.
+#
+# To RUN inference you need only requirements-sam-onnx.txt (onnxruntime-gpu +
+# the nvidia-*-cu12 wheels), plus a model.onnx in models/rfdetr/.
+
+rfdetr>=1.6
+
+# ONNX graph writer + the reader used by the export script to read back the
+# exported shapes. onnxscript is needed by torch.onnx on torch >= 2.10.
+onnx>=1.16
+onnxscript>=0.1
+
+# PyTorch is pulled in by rfdetr. If you want a specific CUDA build, install it
+# first from the PyTorch index, e.g.:
+#     pip install torch --index-url https://download.pytorch.org/whl/cu128

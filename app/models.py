@@ -17,7 +17,7 @@ class LoadDirRequest(BaseModel):
 class InferRequest(BaseModel):
     prompt: str = ""
     batch_size: int = 8
-    backend: Literal["yolo", "vlm"] = "yolo"
+    backend: Literal["yolo", "vlm", "rfdetr"] = "yolo"
     conf_threshold: float = 0.25
 
 

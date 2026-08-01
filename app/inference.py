@@ -1,6 +1,9 @@
 """
 Inference backends for auto-annotation.
-Supports both YOLO (fast) and VLM (flexible) backends via Triton.
+
+Three backends: YOLO (fast) and VLM (flexible), both served by Triton, plus
+RF-DETR, which runs locally in-process on onnxruntime and needs no server at
+all (see ``app/rfdetr_onnx.py``).
 """
 
 import asyncio
@@ -15,6 +18,8 @@ import numpy as np
 import tritonclient.grpc.aio as grpcclient
 from tritonclient.utils import InferenceServerException
 from PIL import Image
+
+from app import rfdetr_onnx
 
 import logging
 logging.basicConfig(level=logging.INFO)
@@ -35,6 +40,13 @@ YOLO_TRITON_URL = "localhost:8001"
 YOLO_MODEL_NAME = "detection_model"
 YOLO_INPUT_SIZE = 640
 YOLO_CONF_THRESHOLD = 0.25
+
+
+# ── RF-DETR Backend Config ──────────────────────────────────────────────────
+# Local ONNX Runtime — no URL, no server. Model path and execution provider are
+# configured with the RFDETR_* environment variables read by app/rfdetr_onnx.py.
+
+RFDETR_CONF_THRESHOLD = 0.5
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -285,6 +297,22 @@ async def yolo_infer_single(
 
 
 # ══════════════════════════════════════════════════════════════════════════════
+# RF-DETR Backend (local ONNX Runtime)
+# ══════════════════════════════════════════════════════════════════════════════
+
+async def rfdetr_infer_single(
+    image_path: str,
+    conf_threshold: float = RFDETR_CONF_THRESHOLD,
+) -> dict:
+    """Run RF-DETR inference on a single image."""
+    try:
+        detections = await rfdetr_onnx.infer(image_path, conf_threshold)
+        return {"image": image_path, "detections": detections, "error": None}
+    except Exception as e:
+        return {"image": image_path, "detections": [], "error": str(e)}
+
+
+# ══════════════════════════════════════════════════════════════════════════════
 # Main Inference Entry Points
 # ══════════════════════════════════════════════════════════════════════════════
 
@@ -304,14 +332,16 @@ async def run_inference(
         prompt: Detection prompt (used for VLM backend)
         batch_size: Batch size for concurrent requests
         progress_callback: Callback function(done, total)
-        backend: "vlm" or "yolo"
-        conf_threshold: Confidence threshold (YOLO only)
+        backend: "vlm", "yolo" or "rfdetr"
+        conf_threshold: Confidence threshold (detection backends only)
 
     Returns:
         {filename: [yolo_annotations]}
     """
     if backend == "yolo":
         return await run_yolo_inference(image_paths, batch_size, progress_callback, conf_threshold)
+    elif backend == "rfdetr":
+        return await run_rfdetr_inference(image_paths, batch_size, progress_callback, conf_threshold)
     else:
         return await run_vlm_inference(image_paths, prompt, batch_size, progress_callback)
 
@@ -405,6 +435,51 @@ async def run_yolo_inference(
     return results
 
 
+async def run_rfdetr_inference(
+    image_paths: list[str],
+    batch_size: int = 8,
+    progress_callback=None,
+    conf_threshold: float = RFDETR_CONF_THRESHOLD,
+) -> dict:
+    """Run RF-DETR inference on images.
+
+    ``batch_size`` only controls how often progress is reported: the ONNX
+    session is serialised behind a single worker thread, so the gathered tasks
+    execute one after another rather than concurrently.
+    """
+    results = {}
+    total = len(image_paths)
+
+    logger.info(f"[RFDETR] Starting inference on {total} images, batch_size={batch_size}, conf={conf_threshold}")
+
+    for i in range(0, total, batch_size):
+        batch = image_paths[i:i + batch_size]
+        logger.info(f"[RFDETR] Batch {i//batch_size + 1}: processing images {i+1}-{min(i+batch_size, total)}")
+
+        tasks = [rfdetr_infer_single(path, conf_threshold) for path in batch]
+        batch_results = await asyncio.gather(*tasks, return_exceptions=True)
+
+        for res in batch_results:
+            if isinstance(res, Exception):
+                logger.error(f"[RFDETR] Request exception: {res}")
+                continue
+
+            filename = Path(res["image"]).name
+            if res.get("error"):
+                logger.warning(f"[RFDETR] {filename}: error - {res['error']}")
+                results[filename] = []
+                continue
+
+            detections = res.get("detections", [])
+            results[filename] = detections
+            logger.info(f"[RFDETR] {filename}: {len(detections)} detections")
+
+        if progress_callback:
+            progress_callback(min(i + batch_size, total), total)
+
+    return results
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # Backend Status Checks
 # ══════════════════════════════════════════════════════════════════════════════
@@ -455,10 +530,35 @@ async def check_yolo_backend() -> dict:
         }
 
 
+async def check_rfdetr_backend() -> dict:
+    """Check if the local RF-DETR ONNX backend is available.
+
+    Purely local — reports whether onnxruntime and the model file are present,
+    without loading the model. ``url``/``model_ready`` are included so the shape
+    matches the Triton-backed checks the frontend already consumes.
+    """
+    try:
+        st = await asyncio.to_thread(rfdetr_onnx.status)
+        return {
+            **st,
+            "server_live": True,          # in-process; nothing to connect to
+            "model_ready": st["available"],
+            "url": None,
+        }
+    except Exception as e:
+        return {
+            "available": False,
+            "error": str(e),
+            "url": None,
+            "model": "rfdetr",
+        }
+
+
 async def check_backends() -> dict:
     """Check status of all backends."""
-    vlm_status, yolo_status = await asyncio.gather(
+    vlm_status, yolo_status, rfdetr_status = await asyncio.gather(
         check_vlm_backend(),
         check_yolo_backend(),
+        check_rfdetr_backend(),
     )
-    return {"vlm": vlm_status, "yolo": yolo_status}
+    return {"vlm": vlm_status, "yolo": yolo_status, "rfdetr": rfdetr_status}

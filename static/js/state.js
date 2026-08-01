@@ -7,7 +7,7 @@ export const S = {
   selectedBbox: -1,
   hoveredBbox: -1,
   currentImage: null,     // HTMLImageElement
-  backends: { yolo: { available: false }, vlm: { available: false } },
+  backends: { yolo: { available: false }, rfdetr: { available: false }, vlm: { available: false } },
   categories: [],         // [{id, name}, ...]
   annotationFormat: "yolo",
   annotationCounts: {},   // {filename: count} — pre-loaded on directory load
