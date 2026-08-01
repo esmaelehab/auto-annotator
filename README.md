@@ -174,13 +174,89 @@ You can also load a COCO JSON from **any path** via the optional "COCO JSON path
 
 ### Auto-Annotation
 
-1. Select **YOLO** or **VLM** backend
-2. Adjust confidence threshold if needed (YOLO)
-3. Click **Run YOLO** / **Run VLM** to auto-annotate all images
+1. Select the **RF-DETR**, **YOLO** or **VLM** backend
+2. Adjust confidence threshold if needed (detection backends)
+3. Click **Run RF-DETR** / **Run YOLO** / **Run VLM** to auto-annotate all images
+
+| Backend | Runtime | Needs a server? |
+|---------|---------|-----------------|
+| **RF-DETR (Local ONNX)** | `app/rfdetr_onnx.py` — onnxruntime-gpu, in-process | **No** |
+| YOLO (Fast) | Triton gRPC | Yes |
+| VLM (Flexible) | Triton gRPC | Yes |
 
 Inference works for both YOLO and COCO datasets — results persist in the active format (`.txt` for YOLO, `_annotations.coco.modified.json` for COCO).
 
-> **Note**: When running a YOLO/VLM model against a COCO dataset, align your categories first — the detector's class ids are written straight through as COCO `category_id`s (unknown ids are added as `class_<id>`).
+The backend pill shows `online`/`offline`; hover it for the execution provider in use, or the reason it is unavailable.
+
+> **Note**: When running a detector against a COCO dataset, align your categories first — the detector's class ids are written straight through as COCO `category_id`s (unknown ids are added as `class_<id>`).
+
+#### RF-DETR (local ONNX — no Triton, no PyTorch)
+
+The simplest auto-annotation path: drop an exported model at
+`models/rfdetr/model.onnx` and the backend comes online. It runs on the same
+`onnxruntime-gpu` the SAM 3 ONNX backend uses, so if you already installed
+`requirements-sam-onnx.txt` there is **nothing further to install**.
+
+```bash
+# deps (into the server's environment) — or reuse sam3_env, which has them
+pip install -r requirements-sam-onnx.txt
+# then just place the model:
+#   models/rfdetr/model.onnx        <- the only required file
+#   models/rfdetr/classes.txt       <- optional, supplies class names
+```
+
+The backend is **self-describing**: input resolution, query count and class
+count are read out of the ONNX graph itself, so no config file has to agree with
+the model. Without `classes.txt` (or `metadata.json`) detections are simply
+labelled `class_0`, `class_1`, … exactly like the YOLO path.
+
+The graph it expects is what rfdetr's own exporter produces:
+
+```
+input  [1, 3, R, R] f32   ImageNet-normalised RGB
+  -> dets   [1, Q, 4]     boxes, cxcywh, normalised 0-1
+     labels [1, Q, C]     class logits (raw)
+```
+
+Preprocessing matches `RFDETR.predict()` — a square stretch to `R×R` (not a
+letterbox) plus ImageNet mean/std — and postprocessing matches rfdetr's
+`PostProcess`: sigmoid, then top-K across the flattened query×class
+cross-product. RF-DETR is a DETR-family set predictor, so **no NMS is applied**.
+
+Environment variables:
+
+| Var | Default | Meaning |
+|-----|---------|---------|
+| `RFDETR_MODEL_DIR` | `models/rfdetr` | Directory holding the model |
+| `RFDETR_MODEL_FILE` | `model.onnx` | Filename within it |
+| `RFDETR_NUM_SELECT` | `300` | Top-K candidates per image before thresholding |
+| `RFDETR_TRT` | `0` | `1` tries the TensorRT EP first |
+
+As with SAM, the TensorRT EP additionally needs the TensorRT 10.x libs
+(`pip install tensorrt-cu12`); the first inference then builds an engine cached
+under `models/rfdetr/trt_cache/`. Otherwise the provider order is CUDA → CPU.
+
+Verify a model end-to-end (prints the chosen EP, the shapes read from the graph,
+latency and the detections):
+
+```bash
+python scripts/verify_rfdetr_onnx.py --image some.jpg --conf 0.5
+```
+
+**Exporting a `.pth` → `.onnx`** is an optional, offline step. It needs the
+`rfdetr` package (which pulls in PyTorch) and a CUDA GPU, so it is deliberately
+kept out of the serving dependencies:
+
+```bash
+pip install -r requirements-rfdetr-export.txt        # only if you need to export
+python scripts/export_rfdetr_onnx.py \
+    -m rfdetr-medium -w /path/to/rf-detr-medium.pth -s 560
+# -> models/rfdetr/{model.onnx, classes.txt, metadata.json}
+```
+
+Do **not** use a DeepStream-style export for this backend: those rewrite
+deformable attention into a `TRT::MultiscaleDeformableAttnPlugin_TRT` node, which
+is a TensorRT plugin op ONNX Runtime cannot execute.
 
 ### SAM 3 point annotation (interactive)
 
@@ -282,6 +358,10 @@ Backend URLs are configured in `inference.py`:
 | `YOLO_CONF_THRESHOLD` | `0.25` | Default confidence threshold |
 | `VLM_TRITON_URL` | `localhost:8001` | Triton gRPC port for VLM |
 | `VLM_MODEL_NAME` | `vlm_FP8` | VLM model name in Triton |
+| `RFDETR_MODEL_DIR` | `models/rfdetr` | Directory holding the RF-DETR ONNX model |
+| `RFDETR_MODEL_FILE` | `model.onnx` | RF-DETR model filename |
+| `RFDETR_NUM_SELECT` | `300` | RF-DETR top-K candidates before thresholding |
+| `RFDETR_TRT` | `0` | `1` tries the TensorRT EP for RF-DETR |
 
 ## Project Structure
 
@@ -294,7 +374,9 @@ auto-annotator/
 │   ├── models.py          # Pydantic request models
 │   ├── geometry.py        # Pure coordinate conversions (COCO/YOLO ↔ internal)
 │   ├── paths.py           # Dataset path helpers + format detection
-│   ├── inference.py       # YOLO & VLM inference clients (Triton gRPC)
+│   ├── inference.py       # Backend dispatch: YOLO & VLM (Triton gRPC) + RF-DETR (local)
+│   ├── rfdetr_onnx.py     # RF-DETR detector on onnxruntime (lazy, in-process, torch-free)
+│   ├── ort_common.py      # Shared onnxruntime CUDA/cuDNN loader-path helpers
 │   ├── sam.py             # SAM 3 point-prompt backend (lazy, in-process)
 │   ├── formats/           # Format adapters behind a common interface
 │   │   ├── base.py        # FormatAdapter (load/save/delete/move/infer/categories)
@@ -306,8 +388,11 @@ auto-annotator/
 │   ├── css/               # base, toolbar, layout, sidebar, modal
 │   └── js/                # Native ES modules (no build step) — see main.js
 ├── tests/                 # pytest suite (conversions, I/O, API, COCO parity)
+├── scripts/               # Standalone tools (model download, export, verification)
 ├── requirements.txt
-├── requirements-dev.txt   # adds pytest + httpx
+├── requirements-dev.txt          # adds pytest + httpx
+├── requirements-sam-onnx.txt     # onnxruntime-gpu + CUDA wheels (SAM *and* RF-DETR)
+├── requirements-rfdetr-export.txt # offline .pth -> .onnx export only (pulls PyTorch)
 └── README.md
 ```
 
@@ -329,7 +414,7 @@ adapter interface, so route handlers never branch on the active format.
 | `POST` | `/api/move-file` | Move an image + its annotations to a target dataset |
 | `GET` | `/api/categories` | Get current class categories |
 | `POST` | `/api/set-categories` | Set class categories (writes `classes.txt` for YOLO, modified JSON for COCO) |
-| `GET` | `/api/backends` | Check YOLO/VLM backend status |
+| `GET` | `/api/backends` | Check YOLO/VLM/RF-DETR backend status |
 | `POST` | `/api/infer` | Start inference job |
 | `GET` | `/api/infer/status/{job_id}` | Poll inference progress |
 | `GET` | `/api/sam/status` | SAM availability / embed status |

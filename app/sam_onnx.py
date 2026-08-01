@@ -33,7 +33,6 @@ backend behind ``app/sam.py``'s dispatcher.
 """
 
 import asyncio
-import ctypes
 import importlib.util
 import os
 import threading
@@ -42,6 +41,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
+
+from app.ort_common import preload_cuda_libs
 
 # ── Config ──────────────────────────────────────────────────────────────────
 INPUT_SIZE = 1008
@@ -62,8 +63,6 @@ _decoder = None
 _provider = None                   # name of the EP actually in use
 _load_error = None
 _load_lock = threading.Lock()
-_libs_preloaded = False
-_dll_dir_handles = []              # keep os.add_dll_directory cookies alive (Windows)
 
 _states = OrderedDict()            # filename -> {"emb": [e0,e1,e2], "w": W, "h": H}
 _states_lock = threading.Lock()
@@ -79,55 +78,6 @@ def importable() -> tuple[bool, str]:
     if not _DECODER.exists():
         return False, f"decoder model missing: {_DECODER}"
     return True, "ok"
-
-
-def _nvidia_lib_dirs():
-    """Dirs holding the CUDA/cuDNN shared libs from the nvidia-* (and torch)
-    wheels, for the current OS — ``<pkg>/lib`` on Linux, ``<pkg>/bin`` on Windows."""
-    subdir = "bin" if os.name == "nt" else "lib"
-    dirs = []
-    spec = importlib.util.find_spec("nvidia")
-    if spec and spec.submodule_search_locations:
-        root = Path(list(spec.submodule_search_locations)[0])
-        dirs += sorted(p for p in root.glob(f"*/{subdir}") if p.is_dir())
-    spec_t = importlib.util.find_spec("torch")
-    if spec_t and spec_t.submodule_search_locations:
-        tlib = Path(list(spec_t.submodule_search_locations)[0]) / "lib"
-        if tlib.is_dir():
-            dirs.append(tlib)
-    return dirs
-
-
-def _preload_cuda_libs():
-    """Make the CUDA/cuDNN libs from the nvidia-* (and torch) wheels reachable so
-    onnxruntime's CUDA/TensorRT providers load without a manual PATH/LD_LIBRARY_PATH.
-
-    Linux: dlopen each ``.so`` with RTLD_GLOBAL. Windows: prepend each DLL dir to
-    PATH *and* register it via ``os.add_dll_directory`` — onnxruntime resolves its
-    CUDA provider DLL's transitive deps (cublasLt, cudnn, …) through the process
-    PATH, which Windows reads dynamically; ``add_dll_directory`` alone is not
-    always honoured for those. Best-effort — failures fall through to the loader."""
-    global _libs_preloaded
-    if _libs_preloaded:
-        return
-    _libs_preloaded = True
-    dirs = _nvidia_lib_dirs()
-    if os.name == "nt":
-        extra = os.pathsep.join(str(d) for d in dirs)
-        if extra:
-            os.environ["PATH"] = extra + os.pathsep + os.environ.get("PATH", "")
-        for d in dirs:
-            try:
-                _dll_dir_handles.append(os.add_dll_directory(str(d)))
-            except OSError:
-                pass
-    else:
-        for d in dirs:
-            for so in sorted(d.glob("*.so*")):
-                try:
-                    ctypes.CDLL(str(so), mode=ctypes.RTLD_GLOBAL)
-                except OSError:
-                    pass
 
 
 def _providers():
@@ -155,7 +105,7 @@ def _ensure_loaded():
         if _encoder is not None or _load_error is not None:
             return
         try:
-            _preload_cuda_libs()
+            preload_cuda_libs()
             import onnxruntime as ort
             so = ort.SessionOptions()
             so.log_severity_level = 3                # silence per-run warnings

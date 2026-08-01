@@ -1,6 +1,14 @@
 import { S } from "./state.js";
 import * as api from "./api.js";
 
+// Per-backend toolbar presentation. Adding a backend is one entry here plus an
+// <option> in index.html and a .btn-*/.backend-indicator.* pair in toolbar.css.
+const BACKEND_UI = {
+  yolo:   { cls: "btn-yolo",   label: "Run YOLO",    showConf: true,  usesPrompt: false },
+  rfdetr: { cls: "btn-rfdetr", label: "Run RF-DETR", showConf: true,  usesPrompt: false },
+  vlm:    { cls: "btn-vlm",    label: "Run VLM",     showConf: false, usesPrompt: true },
+};
+
 export async function checkBackends() {
   try {
     const res = await api.fetchBackends();
@@ -24,20 +32,25 @@ export function updateBackendUI() {
   if (info.available) {
     status.textContent = "online";
     status.className = `backend-indicator ${backend}`;
+    status.title = info.provider ? `provider: ${info.provider}` : "";
   } else {
     status.textContent = "offline";
     status.className = "backend-indicator offline";
+    // Local backends report why (missing model file, no onnxruntime, load error).
+    status.title = info.reason || info.error || "";
   }
 
-  inferBtn.className = backend === "yolo" ? "btn btn-yolo" : "btn btn-vlm";
-  inferBtn.textContent = backend === "yolo" ? "Run YOLO" : "Run VLM";
+  const ui = BACKEND_UI[backend] || BACKEND_UI.vlm;
 
-  confGroup.style.display = backend === "yolo" ? "flex" : "none";
+  inferBtn.className = `btn ${ui.cls}`;
+  inferBtn.textContent = ui.label;
 
-  promptInput.style.opacity = backend === "vlm" ? "1" : "0.5";
-  promptInput.placeholder = backend === "vlm"
+  confGroup.style.display = ui.showConf ? "flex" : "none";
+
+  promptInput.style.opacity = ui.usesPrompt ? "1" : "0.5";
+  promptInput.placeholder = ui.usesPrompt
     ? "VLM prompt..."
-    : "Prompt not used for YOLO";
+    : `Prompt not used for ${backend.toUpperCase()}`;
 
   updateInferenceGating();
 }

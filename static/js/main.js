@@ -20,6 +20,7 @@ Object.assign(window, {
   navigate: directory.navigate,
   navigateToAnnotated: directory.navigateToAnnotated,
   jumpToImage: directory.jumpToImage,
+  searchByName: directory.searchByName,
   onFormatChange: backends.onFormatChange,
   onBackendChange: backends.onBackendChange,
   updateConfValue: backends.updateConfValue,

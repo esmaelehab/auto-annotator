@@ -8,6 +8,7 @@
 .btn-primary { background: #e94560; color: #fff; }
 .btn-secondary { background: #0f3460; color: #eee; border: 1px solid #444; }
 .btn-yolo { background: #00b894; color: #fff; }
+.btn-rfdetr { background: #0984e3; color: #fff; }
 .btn-vlm { background: #6c5ce7; color: #fff; }
 .btn:hover { opacity: 0.85; }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -22,6 +23,7 @@
 .backend-group label { font-size: 12px; color: #888; }
 .backend-indicator { font-size: 11px; padding: 2px 6px; border-radius: 3px; }
 .backend-indicator.yolo { background: #00b894; color: #fff; }
+.backend-indicator.rfdetr { background: #0984e3; color: #fff; }
 .backend-indicator.vlm { background: #6c5ce7; color: #fff; }
 .backend-indicator.offline { background: #636e72; color: #fff; }
 

@@ -8,8 +8,10 @@ export async function startInference() {
   const prompt = document.getElementById("promptInput").value.trim();
   const confThreshold = parseFloat(document.getElementById("confSlider").value);
 
-  if (!S.backends[backend]?.available) {
-    setStatus(`${backend.toUpperCase()} backend is offline!`);
+  const info = S.backends[backend] || {};
+  if (!info.available) {
+    const why = info.reason || info.error;
+    setStatus(`${backend.toUpperCase()} backend is offline!${why ? ` (${why})` : ""}`);
     return;
   }
 

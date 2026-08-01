@@ -247,3 +247,30 @@ def test_infer_persists_coco(client, coco_dataset, monkeypatch):
     # one inferred box on 120x80: width 0.2 -> 24px, height 0.4 -> 32px
     assert len(a_anns) == 1
     assert a_anns[0]["bbox"][2] == 24.0 and a_anns[0]["bbox"][3] == 32.0
+
+
+def test_infer_persists_rfdetr(client, yolo_dataset, monkeypatch):
+    """The local ONNX backend routes through the same job/persist plumbing."""
+    client.post("/api/load-directory", json={"path": str(yolo_dataset)})
+    monkeypatch.setattr(inference, "run_inference", _fake_results)
+    _seed_job("j3")
+    asyncio.run(_run_inference_job("j3", "", 8, "rfdetr", 0.5))
+    assert state.jobs["j3"]["status"] == "done"
+    assert (yolo_dataset / "labels" / "a.txt").read_text().strip().startswith("0 ")
+
+
+# ── backend discovery ─────────────────────────────────────────────────────────
+
+def test_backends_lists_rfdetr(client):
+    """/api/backends must advertise all three backends, offline ones included."""
+    body = client.get("/api/backends").json()
+    assert set(body) == {"yolo", "vlm", "rfdetr"}
+    # The local backend answers without a server; when it can't, it says why.
+    assert isinstance(body["rfdetr"]["available"], bool)
+    assert body["rfdetr"].get("reason") or body["rfdetr"]["available"]
+
+
+def test_infer_rejects_unknown_backend(client, yolo_dataset):
+    client.post("/api/load-directory", json={"path": str(yolo_dataset)})
+    r = client.post("/api/infer", json={"backend": "nope", "prompt": "", "batch_size": 8})
+    assert r.status_code == 422

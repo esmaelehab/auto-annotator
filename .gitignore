@@ -19,6 +19,9 @@ models/sam3/trt_cache/
 models/sam3/*.jpg
 models/sam3/*.json
 
+# RF-DETR ONNX model + sidecars (build via scripts/export_rfdetr_onnx.py)
+models/rfdetr/
+
 # Sample/test data (large annotation files)
 _annotations.coco.json
 _annotations.coco.modified.json
