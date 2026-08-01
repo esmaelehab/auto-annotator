@@ -133,3 +133,27 @@ export function jumpToImage() {
   if (idx >= S.images.length) idx = S.images.length - 1;
   if (idx !== S.currentIndex) loadImage(idx);
 }
+
+// Jump to an image by (partial) filename, case-insensitive. Repeated Enter with
+// the same query cycles to the NEXT match, so ambiguous queries still reach all
+// hits. Reports "match k/n" so you know how many files matched.
+export function searchByName() {
+  const el = document.getElementById("nameSearch");
+  const q = el.value.trim().toLowerCase();
+  if (!q) return;
+  const hits = [];
+  for (let i = 0; i < S.images.length; i++) {
+    if (S.images[i].toLowerCase().includes(q)) hits.push(i);
+  }
+  if (hits.length === 0) {
+    setStatus(`No image matches "${q}"`);
+    return;
+  }
+  // pick the first hit strictly after the current index (wrap around) so
+  // pressing Enter again advances through the matches.
+  const next = hits.find((i) => i > S.currentIndex);
+  const idx = next !== undefined ? next : hits[0];
+  loadImage(idx);
+  const rank = hits.indexOf(idx) + 1;
+  setStatus(`"${q}" → ${S.images[idx]}  (match ${rank}/${hits.length})`);
+}

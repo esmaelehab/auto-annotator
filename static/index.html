@@ -131,6 +131,7 @@
   </div>
   <button class="btn btn-secondary" onclick="navigate(1)">Next ►</button>
   <button class="btn btn-secondary" onclick="navigateToAnnotated(1)" title="Next annotated image" style="font-size:11px;padding:4px 8px;">►►</button>
+  <input type="text" id="nameSearch" placeholder="🔎 find by name" title="Jump to an image by filename (partial, case-insensitive). Enter again = next match." onkeydown="if(event.key==='Enter') searchByName()" style="width:150px; background:#0f3460; color:#eee; border:1px solid #444; padding:4px 8px; border-radius:3px; font-size:11px;">
   <div class="filename" id="filename">No images loaded</div>
   <span id="annCountBadge" style="font-size:11px;padding:2px 8px;border-radius:3px;background:#333;color:#aaa;"></span>
   <label style="font-size:11px;color:#888;display:flex;align-items:center;gap:4px;cursor:pointer;" title="Skip delete confirmation dialog">
